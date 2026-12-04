@@ -2,6 +2,7 @@ package com.jack.bytejudge.problem.config;
 
 import com.baomidou.mybatisplus.core.incrementer.IdentifierGenerator;
 import com.jack.bytejudge.problem.artifact.application.ArtifactCatalog;
+import com.jack.bytejudge.problem.artifact.application.ArtifactMaintenanceService;
 import com.jack.bytejudge.problem.artifact.application.ArtifactRegistrationService;
 import com.jack.bytejudge.problem.artifact.application.port.ArtifactStore;
 import com.jack.bytejudge.problem.artifact.application.port.ArtifactUnitOfWork;
@@ -39,6 +40,15 @@ public class ArtifactConfiguration {
                                                             DraftArtifactSeam drafts, ProblemAudit audit,
                                                             ArtifactUnitOfWork unitOfWork) {
         return new ArtifactRegistrationService(store, manifests, drafts, audit, unitOfWork);
+    }
+
+    @Bean
+    ArtifactMaintenanceService artifactMaintenanceService(ArtifactStore store,
+                                                          ArtifactManifestRepository manifests,
+                                                          DraftArtifactSeam drafts,
+                                                          ProblemAudit audit,
+                                                          ArtifactUnitOfWork unitOfWork) {
+        return new ArtifactMaintenanceService(store, manifests, drafts, audit, unitOfWork);
     }
 
     @Bean

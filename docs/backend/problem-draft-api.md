@@ -10,6 +10,9 @@
 | PATCH | `/{id}/draft` | 携带 expectedRevision 保存完整可编辑字段集 |
 | DELETE | `/{id}` | 按 expectedRevision 逻辑删除未发布草稿 |
 | POST | `/{id}/draft/artifacts` | multipart 登记输入或期望输出文件 |
+| PUT | `/{id}/draft/artifacts/{artifactId}` | multipart 替换一个已有槽位的文件，槽位与展示顺序不变 |
+| DELETE | `/{id}/draft/artifacts/{artifactId}` | 按 expectedRevision 物理删除一个槽位，释放给后续登记 |
+| PATCH | `/{id}/draft/artifacts` | 按 expectedRevision 一次调整若干清单的 displayOrder |
 
 `id`、草稿 ID 和测试数据 ID 均为十进制字符串；`problemNo` 是从 1000 起递增的题号。逻辑删除保留题号，后续创建不复用它。该切片不提供发布、版本创建、C 端详情或文件下载接口。
 
@@ -36,6 +39,16 @@ PATCH 携带完整可编辑字段集：`title`、`statement`、`inputDescription
 每文件最多 1 MiB（1048576 字节），允许零字节文件，缺少 file part 无效。回执包含 artifactId、SHA-256 contentDigest 和 byteSize。文件按摘要存放在 `BYTE_JUDGE_ARTIFACT_ROOT` 受保护卷；文件名只作清单元信息，API 不接受或返回存储路径，隐藏数据内容不进入响应或日志。相同内容可被不同题目或数据槽位引用，共用不可变文件对象。同一草稿的 `kind + caseOrder` 槽位只能登记一次，重复登记返回 400；不同槽位可复用同一摘要。caseOrder 为 1～20，displayOrder 为 0～10000。成功登记递增草稿 revision，继续编辑前读取最新详情。
 
 文件在数据库事务外完成有界读取、摘要计算和同卷原子落盘，随后在数据库事务内登记清单、更新草稿 revision 并写审计。失败事务不会留下可见的清单引用；已经落盘但无引用的对象暂时保留，本切片不自动清理。备份和恢复时需共同保留题目库与文件卷。
+
+### 替换、删除与排序
+
+替换使用 `PUT /{id}/draft/artifacts/{artifactId}`，multipart 字段为 `file` 和 `expectedRevision`，不接受 kind、caseOrder 或 displayOrder。槽位（kind、caseOrder）与 displayOrder 保持不变，只有 contentDigest、byteSize 和 fileName 更新，因此替换不会在组之间搬动数据。成功 data 为 `{artifactId,contentDigest,byteSize,fileName,kind,caseOrder,displayOrder,revision}`，revision 为 expectedRevision+1；同一次提交同样遵循 1 MiB 上限、空文件合法和事务外落盘规则，旧摘要对象不删除。
+
+删除使用 `DELETE /{id}/draft/artifacts/{artifactId}?expectedRevision=N`，成功 data 为 `{artifactId,revision}`。删除是物理删除清单行，槽位立即释放，可用相同 kind + caseOrder 重新登记（新回执带新的 artifactId）；受保护卷上的摘要对象保留，因为其他清单或题目可能仍引用相同内容。已删除的 artifactId 再次删除或替换返回 404。
+
+排序使用 `PATCH /{id}/draft/artifacts`，JSON 形如 `{"expectedRevision":3,"items":[{"artifactId":"...","displayOrder":0}]}`。items 必须非空、artifactId 不得重复、displayOrder 为 0～10000 的整数，请求整体拒绝未知字段。所有条目在同一事务内应用，随后递增一次 revision；成功 data 为 `{artifacts,revision}`，`artifacts` 是该草稿按 `kind, displayOrder, caseOrder, id` 排好序的完整清单，可直接用于刷新界面。清单读顺序即展示顺序，未参与本次排序的清单保持原值。
+
+三个写操作都要求 expectedRevision 等于当前草稿 revision，过期时返回 409 / 40910 且不产生任何可见修改；artifactId 属于其他草稿或不存在时返回 404 / 40400。成功与拒绝都写入审计（`ARTIFACT_REPLACE` / `ARTIFACT_DELETE` / `ARTIFACT_ORDER`，reason 为 `REPLACED` / `DELETED` / `REORDERED` 或 `SIZE` / `INVALID` / `STORAGE` / `NOT_FOUND` / `REVISION`）。
 
 ## 错误与验收
 

@@ -61,6 +61,34 @@ public record ProblemAuditEntry(ProblemAuditEvent event, ProblemAuditOutcome out
                 requestId);
     }
 
+    public static ProblemAuditEntry artifactReplaced(long operatorId, String operatorAccount,
+                                                     long problemId, String requestId) {
+        return success(ProblemAuditEvent.ARTIFACT_REPLACE, operatorId, operatorAccount, "REPLACED",
+                problemId, requestId);
+    }
+
+    public static ProblemAuditEntry artifactDeleted(long operatorId, String operatorAccount,
+                                                    long problemId, String requestId) {
+        return success(ProblemAuditEvent.ARTIFACT_DELETE, operatorId, operatorAccount, "DELETED",
+                problemId, requestId);
+    }
+
+    public static ProblemAuditEntry artifactReordered(long operatorId, String operatorAccount,
+                                                      long problemId, String requestId) {
+        return success(ProblemAuditEvent.ARTIFACT_ORDER, operatorId, operatorAccount, "REORDERED",
+                problemId, requestId);
+    }
+
+    /** Rejection of a replace, delete or reorder attempt, classified by the same reasons as upload. */
+    public static ProblemAuditEntry artifactMaintenanceRejected(ProblemAuditEvent event,
+                                                                long operatorId,
+                                                                String operatorAccount,
+                                                                String reason, long problemId,
+                                                                String requestId) {
+        return new ProblemAuditEntry(event, ProblemAuditOutcome.REJECTED, operatorId,
+                operatorAccount, reason, problemId, requestId);
+    }
+
     private static ProblemAuditEntry success(ProblemAuditEvent event, long operatorId,
                                              String operatorAccount, String reason,
                                              long problemId, String requestId) {
