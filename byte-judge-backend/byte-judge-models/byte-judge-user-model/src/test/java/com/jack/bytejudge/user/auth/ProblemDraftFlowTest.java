@@ -346,6 +346,174 @@ class ProblemDraftFlowTest {
     // -------------------------------------------------------------- artifacts
 
     @Test
+    void replacingAnArtifactKeepsItsSlotAndAdvancesTheDraftRevision() throws Exception {
+        var admin = administrator();
+        long problemId = createDraftId(admin, "替换数据");
+        byte[] original = ("shared-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
+        var registered = upload(admin, problemId, 0, "SAMPLE_INPUT", 1, 5, "old.in", original);
+        assertThat(registered.statusCode()).as(registered.body()).isEqualTo(200);
+        String artifactId = json(registered).path("data").path("artifactId").asText();
+        var shared = upload(admin, problemId, 1, "HIDDEN_OUTPUT", 1, 5, "hidden.out", original);
+        assertThat(shared.statusCode()).as(shared.body()).isEqualTo(200);
+
+        var replaced = replaceArtifact(admin, problemId, artifactId, 2, "empty.in", new byte[0]);
+        assertThat(replaced.statusCode()).as(replaced.body()).isEqualTo(200);
+        assertThat(json(replaced).path("data").path("revision").asInt()).isEqualTo(3);
+        JsonNode detail = getDetail(admin, problemId);
+        assertThat(detail.path("revision").asInt()).isEqualTo(3);
+        JsonNode manifest = detail.path("artifacts");
+        assertThat(manifest.size()).isEqualTo(2);
+        JsonNode sample = manifest.get(1);
+        assertThat(sample.path("artifactId").asText()).isEqualTo(artifactId);
+        assertThat(sample.path("kind").asText()).isEqualTo("SAMPLE_INPUT");
+        assertThat(sample.path("caseOrder").asInt()).isEqualTo(1);
+        assertThat(sample.path("displayOrder").asInt()).isEqualTo(5);
+        assertThat(sample.path("fileName").asText()).isEqualTo("empty.in");
+        assertThat(sample.path("byteSize").asLong()).isZero();
+        assertThat(sample.path("contentDigest").asText()).isEqualTo(sha256(new byte[0]));
+        assertThat(manifest.get(0).path("contentDigest").asText()).isEqualTo(sha256(original));
+        assertThat(system.problemAuditCount("ARTIFACT_REPLACE", "SUCCESS", problemId)).isEqualTo(1);
+
+        var stale = replaceArtifact(admin, problemId, artifactId, 2, "stale.in", original);
+        assertThat(stale.statusCode()).as(stale.body()).isEqualTo(409);
+        assertThat(json(stale).path("code").asInt()).isEqualTo(40910);
+        JsonNode afterStale = getDetail(admin, problemId);
+        assertThat(afterStale.path("revision").asInt()).isEqualTo(3);
+        assertThat(afterStale.path("artifacts")).isEqualTo(manifest);
+    }
+
+    @Test
+    void deletingAnArtifactFreesItsSlotForReRegistration() throws Exception {
+        var admin = administrator();
+        long problemId = createDraftId(admin, "删除数据");
+        byte[] content = ("delete-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
+        var registered = upload(admin, problemId, 0, "SAMPLE_INPUT", 1, 0, "old.in", content);
+        assertThat(registered.statusCode()).as(registered.body()).isEqualTo(200);
+        String artifactId = json(registered).path("data").path("artifactId").asText();
+        var counterpart = upload(admin, problemId, 1, "SAMPLE_OUTPUT", 1, 0, "old.out", content);
+        assertThat(counterpart.statusCode()).as(counterpart.body()).isEqualTo(200);
+
+        var deleted = deleteArtifact(admin, problemId, artifactId, 2);
+        assertThat(deleted.statusCode()).as(deleted.body()).isEqualTo(200);
+        assertThat(json(deleted).path("data").path("artifactId").asText()).isEqualTo(artifactId);
+        assertThat(json(deleted).path("data").path("revision").asInt()).isEqualTo(3);
+        JsonNode afterDelete = getDetail(admin, problemId);
+        assertThat(afterDelete.path("revision").asInt()).isEqualTo(3);
+        assertThat(afterDelete.path("artifacts").size()).isEqualTo(1);
+        assertThat(afterDelete.path("artifacts").get(0).path("kind").asText())
+                .isEqualTo("SAMPLE_OUTPUT");
+
+        // The freed slot accepts a fresh registration with a new identity.
+        var reRegistered = upload(admin, problemId, 3, "SAMPLE_INPUT", 1, 0, "new.in", content);
+        assertThat(reRegistered.statusCode()).as(reRegistered.body()).isEqualTo(200);
+        String newArtifactId = json(reRegistered).path("data").path("artifactId").asText();
+        assertThat(newArtifactId).isNotEqualTo(artifactId);
+        JsonNode beforeStale = getDetail(admin, problemId);
+        assertThat(beforeStale.path("artifacts").size()).isEqualTo(2);
+        assertThat(system.problemAuditCount("ARTIFACT_DELETE", "SUCCESS", problemId)).isEqualTo(1);
+
+        var stale = deleteArtifact(admin, problemId, newArtifactId, 3);
+        assertThat(stale.statusCode()).as(stale.body()).isEqualTo(409);
+        assertThat(json(stale).path("code").asInt()).isEqualTo(40910);
+        JsonNode afterStale = getDetail(admin, problemId);
+        assertThat(afterStale.path("revision").asInt()).isEqualTo(4);
+        assertThat(afterStale.path("artifacts")).isEqualTo(beforeStale.path("artifacts"));
+    }
+
+    @Test
+    void reorderingArtifactsReturnsTheNewManifestOrderAndBumpsTheRevision() throws Exception {
+        var admin = administrator();
+        long problemId = createDraftId(admin, "排序数据");
+        var first = upload(admin, problemId, 0, "SAMPLE_INPUT", 1, 0, "first.in", new byte[]{1});
+        assertThat(first.statusCode()).as(first.body()).isEqualTo(200);
+        String firstId = json(first).path("data").path("artifactId").asText();
+        var second = upload(admin, problemId, 1, "SAMPLE_INPUT", 2, 1, "second.in", new byte[]{2});
+        assertThat(second.statusCode()).as(second.body()).isEqualTo(200);
+        String secondId = json(second).path("data").path("artifactId").asText();
+
+        var reordered = reorderArtifacts(admin, problemId, 2,
+                Map.of(firstId, 1, secondId, 0));
+        assertThat(reordered.statusCode()).as(reordered.body()).isEqualTo(200);
+        JsonNode data = json(reordered).path("data");
+        assertThat(data.path("revision").asInt()).isEqualTo(3);
+        JsonNode artifacts = data.path("artifacts");
+        assertThat(artifacts.size()).isEqualTo(2);
+        assertThat(artifacts.get(0).path("artifactId").asText()).isEqualTo(secondId);
+        assertThat(artifacts.get(0).path("displayOrder").asInt()).isZero();
+        assertThat(artifacts.get(1).path("artifactId").asText()).isEqualTo(firstId);
+        assertThat(artifacts.get(1).path("displayOrder").asInt()).isEqualTo(1);
+        JsonNode detail = getDetail(admin, problemId);
+        assertThat(detail.path("revision").asInt()).isEqualTo(3);
+        assertThat(detail.path("artifacts")).isEqualTo(artifacts);
+
+        var stale = reorderArtifacts(admin, problemId, 2, Map.of(firstId, 0, secondId, 1));
+        assertThat(stale.statusCode()).as(stale.body()).isEqualTo(409);
+        assertThat(json(stale).path("code").asInt()).isEqualTo(40910);
+        JsonNode afterStale = getDetail(admin, problemId);
+        assertThat(afterStale.path("revision").asInt()).isEqualTo(3);
+        assertThat(afterStale.path("artifacts")).isEqualTo(artifacts);
+
+        long other = createDraftId(admin, "其他题目的排序数据");
+        var foreign = upload(admin, other, 0, "SAMPLE_INPUT", 1, 0, "foreign.in", new byte[]{3});
+        assertThat(foreign.statusCode()).as(foreign.body()).isEqualTo(200);
+        String foreignId = json(foreign).path("data").path("artifactId").asText();
+        JsonNode otherBefore = getDetail(admin, other);
+
+        // Send a real change first so the later foreign slot exercises transaction rollback.
+        var changes = new LinkedHashMap<String, Integer>();
+        changes.put(firstId, 4);
+        changes.put(foreignId, 5);
+        var rejected = reorderArtifacts(admin, problemId, 3, changes);
+        assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(404);
+        assertThat(json(rejected).path("code").asInt()).isEqualTo(40400);
+        JsonNode afterRejected = getDetail(admin, problemId);
+        assertThat(afterRejected.path("revision").asInt()).isEqualTo(3);
+        assertThat(afterRejected.path("artifacts")).isEqualTo(artifacts);
+        JsonNode otherAfter = getDetail(admin, other);
+        assertThat(otherAfter.path("revision")).isEqualTo(otherBefore.path("revision"));
+        assertThat(otherAfter.path("artifacts")).isEqualTo(otherBefore.path("artifacts"));
+        assertThat(system.problemAuditCount("ARTIFACT_ORDER", "SUCCESS", problemId)).isEqualTo(1);
+    }
+
+    @Test
+    void maintenanceOfAnUnknownOrForeignArtifactIsNotFoundAndInvalidInputIsRejected() throws Exception {
+        var admin = administrator();
+        long owner = createDraftId(admin, "归属甲");
+        long other = createDraftId(admin, "归属乙");
+        var registered = upload(admin, owner, 0, "SAMPLE_INPUT", 1, 0, "a.in", new byte[]{1});
+        assertThat(registered.statusCode()).as(registered.body()).isEqualTo(200);
+        String artifactId = json(registered).path("data").path("artifactId").asText();
+
+        // Another draft's identifier must not reach this draft's manifests.
+        var foreignDelete = deleteArtifact(admin, other, artifactId, 0);
+        assertThat(foreignDelete.statusCode()).as(foreignDelete.body()).isEqualTo(404);
+        assertThat(json(foreignDelete).path("code").asInt()).isEqualTo(40400);
+        var unknownReplace = replaceArtifact(admin, owner, "999999999", 1, "x.in", new byte[]{1});
+        assertThat(unknownReplace.statusCode()).as(unknownReplace.body()).isEqualTo(404);
+        assertThat(json(unknownReplace).path("code").asInt()).isEqualTo(40400);
+        var malformedId = deleteArtifact(admin, owner, "abc", 1);
+        assertThat(malformedId.statusCode()).as(malformedId.body()).isEqualTo(400);
+        assertThat(json(malformedId).path("code").asInt()).isEqualTo(40000);
+
+        // A reorder body must name at least one item and reject unknown fields.
+        var empty = system.problemCall(admin.browser(), "PATCH",
+                "/api/v1/admin/problems/" + owner + "/draft/artifacts", jsonHeaders(admin),
+                "{\"expectedRevision\":1,\"items\":[]}".getBytes(StandardCharsets.UTF_8),
+                "application/json");
+        assertThat(empty.statusCode()).as(empty.body()).isEqualTo(400);
+        assertThat(json(empty).path("code").asInt()).isEqualTo(40000);
+        var unknownField = system.problemCall(admin.browser(), "PATCH",
+                "/api/v1/admin/problems/" + owner + "/draft/artifacts", jsonHeaders(admin),
+                ("{\"expectedRevision\":1,\"items\":[{\"artifactId\":\"" + artifactId
+                        + "\",\"displayOrder\":1}],\"extra\":true}").getBytes(StandardCharsets.UTF_8),
+                "application/json");
+        assertThat(unknownField.statusCode()).as(unknownField.body()).isEqualTo(400);
+
+        assertThat(getDetail(admin, owner).path("revision").asInt()).as("no rejection wrote")
+                .isEqualTo(1);
+    }
+
+    @Test
     void artifactUploadRegistersDigestEnforcesLimitsAndDeduplicatesByContent() throws Exception {
         var admin = administrator();
         long problemId = createDraftId(admin, "测试数据");
@@ -821,6 +989,44 @@ class ProblemDraftFlowTest {
         return system.problemCall(admin.browser(), "POST",
                 "/api/v1/admin/problems/" + problemId + "/draft/artifacts", csrf(admin),
                 multipart.bytes(), multipart.contentType());
+    }
+
+    private static HttpResponse<String> replaceArtifact(AdminSession admin, long problemId,
+                                                        String artifactId, int expectedRevision,
+                                                        String fileName, byte[] content)
+            throws Exception {
+        var fields = new LinkedHashMap<String, String>();
+        fields.put("expectedRevision", Integer.toString(expectedRevision));
+        var multipart = system.multipart("----ProblemDraft" + UUID.randomUUID(), fields,
+                "file", fileName, content);
+        return system.problemCall(admin.browser(), "PUT",
+                "/api/v1/admin/problems/" + problemId + "/draft/artifacts/" + artifactId,
+                csrf(admin), multipart.bytes(), multipart.contentType());
+    }
+
+    private static HttpResponse<String> deleteArtifact(AdminSession admin, long problemId,
+                                                       String artifactId, int expectedRevision)
+            throws Exception {
+        return system.problemCall(admin.browser(), "DELETE",
+                "/api/v1/admin/problems/" + problemId + "/draft/artifacts/" + artifactId
+                        + "?expectedRevision=" + expectedRevision,
+                csrf(admin), null, null);
+    }
+
+    private static HttpResponse<String> reorderArtifacts(AdminSession admin, long problemId,
+                                                         int expectedRevision,
+                                                         Map<String, Integer> displayOrders)
+            throws Exception {
+        var body = new LinkedHashMap<String, Object>();
+        body.put("expectedRevision", expectedRevision);
+        body.put("items", displayOrders.entrySet().stream()
+                .map(entry -> Map.of("artifactId", entry.getKey(),
+                        "displayOrder", entry.getValue()))
+                .toList());
+        return system.problemCall(admin.browser(), "PATCH",
+                "/api/v1/admin/problems/" + problemId + "/draft/artifacts",
+                jsonHeaders(admin), JSON.writeValueAsString(body).getBytes(StandardCharsets.UTF_8),
+                "application/json");
     }
 
     private static void assertInvalidUpload(AdminSession admin, long problemId, int expectedRevision,
