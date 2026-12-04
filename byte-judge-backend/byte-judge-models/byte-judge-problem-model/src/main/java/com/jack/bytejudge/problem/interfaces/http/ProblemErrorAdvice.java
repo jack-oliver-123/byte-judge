@@ -12,6 +12,7 @@ import com.jack.bytejudge.problem.admin.domain.ProblemNotDeletableException;
 import com.jack.bytejudge.problem.admin.domain.ProblemNotFoundException;
 import com.jack.bytejudge.problem.admin.interfaces.http.vo.ProblemDetailView;
 import com.jack.bytejudge.problem.artifact.application.port.DraftArtifactSeam;
+import com.jack.bytejudge.problem.artifact.domain.ArtifactNotFoundException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactSlotOccupiedException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactStorageException;
 import com.jack.bytejudge.problem.artifact.domain.InvalidArtifactException;
@@ -94,6 +95,12 @@ public final class ProblemErrorAdvice extends CommonErrorAdvice {
     ResponseEntity<ApiResponse<Void>> occupiedSlot(HttpServletRequest request,
                                                    ArtifactSlotOccupiedException failure) {
         return respond(ApiError.INVALID_REQUEST, request, failure);
+    }
+
+    @ExceptionHandler(ArtifactNotFoundException.class)
+    ResponseEntity<ApiResponse<Void>> missingArtifact(HttpServletRequest request,
+                                                      ArtifactNotFoundException failure) {
+        return respond(ApiError.NOT_FOUND, request, failure);
     }
 
     @ExceptionHandler(ArtifactStorageException.class)

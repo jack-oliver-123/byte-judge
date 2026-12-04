@@ -30,9 +30,17 @@ public final class ArtifactRules {
         if (caseOrder < MIN_CASE_ORDER || caseOrder > MAX_CASE_ORDER) {
             throw new InvalidArtifactException("caseOrder is outside the accepted range.");
         }
+        validateDisplayOrder(displayOrder);
+        validateExpectedRevision(expectedRevision);
+    }
+
+    public static void validateDisplayOrder(int displayOrder) {
         if (displayOrder < MIN_DISPLAY_ORDER || displayOrder > MAX_DISPLAY_ORDER) {
             throw new InvalidArtifactException("displayOrder is outside the accepted range.");
         }
+    }
+
+    public static void validateExpectedRevision(long expectedRevision) {
         if (expectedRevision < 0) {
             throw new InvalidArtifactException("expectedRevision must not be negative.");
         }

@@ -5,6 +5,7 @@ import com.jack.bytejudge.problem.artifact.domain.model.ArtifactManifest;
 import com.jack.bytejudge.problem.artifact.domain.model.ProblemArtifact;
 
 import java.util.List;
+import java.util.Optional;
 
 /** Manifest storage owned by the problem service; no filesystem concerns leak through here. */
 public interface ArtifactManifestRepository {
@@ -24,4 +25,27 @@ public interface ArtifactManifestRepository {
     long insert(ProblemArtifact artifact);
 
     List<ArtifactManifest> findLiveByProblemId(long problemId);
+
+    /**
+     * Reads one live manifest inside the draft's scope, so an identifier from another draft can
+     * never be reached.
+     */
+    Optional<ArtifactManifest> findLiveById(long draftId, long artifactId);
+
+    /**
+     * Replaces the content identity of one live manifest. The slot (kind, caseOrder) and the
+     * display order are immutable here; only the digest, size and display name change.
+     */
+    boolean updateContent(long draftId, long artifactId, String contentDigest, long byteSize,
+                          String fileName);
+
+    /**
+     * Physically removes one live manifest, which releases its slot for a later registration. The
+     * digest object on the protected volume is intentionally left in place: the same bytes may
+     * still be referenced by another manifest.
+     */
+    boolean deleteLive(long draftId, long artifactId);
+
+    /** Sets the display order of one live manifest; the caller has already range-checked it. */
+    boolean updateDisplayOrder(long draftId, long artifactId, int displayOrder);
 }
