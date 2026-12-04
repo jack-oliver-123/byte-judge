@@ -23,9 +23,12 @@ spring:
     password: ${RABBITMQ_PASSWORD}
     connection-timeout: 5s
   servlet:
+    # 业务上限由 ArtifactRules.MAX_BYTES（1 MiB）在服务层判定，这样超限会写入审计并给出
+    # 明确原因。容器解析上限必须留出余量，否则 Spring 会在进入服务层前就拒绝请求，
+    # 结果是笼统的 INVALID 且没有审计记录。
     multipart:
-      max-file-size: 1MB
-      max-request-size: 8MB
+      max-file-size: 8MB
+      max-request-size: 16MB
 server:
   address: 127.0.0.1
   tomcat:
