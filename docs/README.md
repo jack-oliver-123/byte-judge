@@ -33,6 +33,7 @@ C 端目录沿用已有名称 `fontend-C`。跨端共享的功能规格保存在
 - [管理员受控初始化](backend/admin-initialization.md)
 - [登录、当前身份、退出与管理员权限接口](backend/auth-api.md)
 - [题目草稿管理接口](backend/problem-draft-api.md)
+- [Java 21 判题执行最小原型验证记录](backend/java21-judge-prototype.md)
 - [后端启动与验证记录](../byte-judge-backend/README.md)
 
 ## 功能规格索引
