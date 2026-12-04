@@ -5,11 +5,11 @@ Herdr 看板管理任务和会话，Git worktree 隔离任务文件，Magpie 维
 ## 从卡片开始
 
 1. 建卡时写清任务、涉及的模块、依赖和可观察的验收结果。一个卡片对应一个可审查的改动。依赖别的卡时，等依赖分支合入或明确指定其提交作为开发基线。
-2. 在主工作区用 Git Bash 运行 `bash scripts/herdr-prepare.sh <任务名> <卡片号>`。目录为 `.local/herdr-worktrees/<任务名>`，分支为 `herdr/<任务名>`，基于最新本地 `main`。任务名使用小写字母、数字和连字符。
-3. 卡片绑定后启动 Claude Code。若新会话启动时还未就绪，先用 `alma herdr new --cwd <任务目录> --agent claude --title <任务标题>` 打开空会话，再用 `alma board run <卡片号> --pane <会话ID>` 启动卡片。两种方式只启动一次。开始修改前，核对 `git rev-parse --show-toplevel` 和 `git branch --show-current`。
+2. 在主工作区用 `git worktree add -b herdr/<任务名> .local/herdr-worktrees/<任务名> main` 建立分支和目录。任务名使用小写字母、数字和连字符。用 `alma board show <看板号>` 核对当前卡号，再用 `alma board edit <卡片号> --cwd <任务绝对目录>` 绑定，检查 `alma board card <卡片号>` 显示的目录。
+3. 卡片绑定后用 `alma board run <卡片号>` 启动。如果 Claude Code 初始化较慢，先用 `alma herdr chats` 核对是否已有该任务目录下的空会话；需要时用 `alma herdr new --cwd <任务目录> --agent claude --title <任务标题>` 打开空会话，再用 `alma board run <卡片号> --pane <会话ID>` 派单。开始修改前，核对 `git rev-parse --show-toplevel` 和 `git branch --show-current`。
 4. 中断后打开同一张卡和同一目录，先查看 `git status --short --branch`、已提交的改动和上次验收结果。会话停下后卡片会进入 Review，仍有未完成事项时继续用原卡跟进。
 
-worktree 只提供文件和 Git 索引隔离。需要数据库、容器或本地服务的任务使用独立的名称、数据和端口。整套后端容器测试与浏览器联调尽量错开，轻量检查可以并行。当前两张从主工作区启动的复验按原位置完成，待结果稳定后按变更归属单独整理。
+worktree 只提供文件和 Git 索引隔离。需要数据库、容器或本地服务的任务使用独立的名称、数据和端口。整套后端容器测试与浏览器联调尽量错开，轻量检查可以并行。从共享主工作区启动的旧任务应先结束写入，再按变更归属单独整理。
 
 ## 按变更核对文档与测试
 
