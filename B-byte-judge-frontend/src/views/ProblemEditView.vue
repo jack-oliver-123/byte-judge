@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import ProblemConflictPanel from '@/components/ProblemConflictPanel.vue'
+import ProblemArtifacts from '@/components/ProblemArtifacts.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import {
   Select,
@@ -14,10 +15,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { getProblem, saveProblem, type DraftFields } from '@/api/problems'
+import {
+  getProblem,
+  saveProblem,
+  uploadArtifact,
+  type ArtifactUpload,
+  type DraftFields,
+} from '@/api/problems'
 import { ApiError, clearCsrf, csrfHeader, writeFailure } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
-import type { ProblemDetail } from '@/types/api'
+import type { ArtifactManifest, ProblemDetail } from '@/types/api'
 import {
   clearDraftCaches,
   readDraftCache,
@@ -78,6 +85,16 @@ const pending = shallowRef<{
 } | null>(null)
 const authLost = ref(false)
 const verifying = ref(false)
+const uploading = ref(false)
+const uploadMessage = ref('')
+const registeredArtifactId = ref('')
+const uploadPending = shallowRef<{
+  slot: Pick<ArtifactUpload, 'kind' | 'caseOrder'>
+  outcome: 'registered' | 'stale' | 'rejected' | 'unknown'
+  receipt: ArtifactManifest | null
+  requestId: string | null
+} | null>(null)
+const writing = computed(() => saving.value || uploading.value)
 const restoredRevision = ref<number | null>(null)
 const incompatible = ref<DraftForm | null>(null)
 let cacheTimer: number | undefined
@@ -128,34 +145,57 @@ const copyText = computed(() => {
 const status = computed(() =>
   saving.value
     ? '正在保存到服务器…'
-    : pending.value
-      ? '保存结果待确认，正在等待先读取服务器内容'
-      : authLost.value
-        ? '登录已失效，输入已尽量暂存，请重新登录后回来恢复'
-        : conflict.value
-          ? '修订冲突待处理，尚未写入服务器'
-          : restore.value
-            ? '发现本标签页暂存，等待你确认是否恢复'
-            : stopped.value
-              ? '保存已停止，请保留输入'
-              : dirty.value
-                ? cacheBlocked.value
-                  ? '有尚未保存到服务器的修改，但未能暂存到本标签页'
-                  : cached.value
-                    ? '有尚未保存到服务器的修改（已暂存到本标签页）'
-                    : '有尚未保存到服务器的修改'
-                : saved.value
-                  ? '已保存到服务器'
-                  : '已读取服务器草稿',
+    : uploading.value
+      ? '正在读取或上传测试数据…'
+      : pending.value
+        ? '保存结果待确认，正在等待先读取服务器内容'
+        : authLost.value
+          ? '登录已失效，输入已尽量暂存，请重新登录后回来恢复'
+          : conflict.value
+            ? '修订冲突待处理，尚未写入服务器'
+            : restore.value
+              ? '发现本标签页暂存，等待你确认是否恢复'
+              : stopped.value
+                ? '保存已停止，请保留输入'
+                : dirty.value
+                  ? cacheBlocked.value
+                    ? '有尚未保存到服务器的修改，但未能暂存到本标签页'
+                    : cached.value
+                      ? '有尚未保存到服务器的修改（已暂存到本标签页）'
+                      : '有尚未保存到服务器的修改'
+                  : saved.value
+                    ? '已保存到服务器'
+                    : '已读取服务器草稿',
 )
 const frozen = computed(
-  () => saving.value || pending.value !== null || authLost.value || restore.value !== null,
+  () =>
+    writing.value ||
+    pending.value !== null ||
+    uploadPending.value !== null ||
+    authLost.value ||
+    restore.value !== null,
 )
+const uploadDisabled = computed(
+  () =>
+    !detail.value ||
+    frozen.value ||
+    stopped.value ||
+    !!conflict.value ||
+    (restoredRevision.value !== null && restoredRevision.value !== detail.value.revision),
+)
+
+function resetUpload() {
+  uploading.value = false
+  uploadPending.value = null
+  uploadMessage.value = ''
+  registeredArtifactId.value = ''
+}
 
 function install(value: ProblemDetail) {
   detail.value = value
   Object.assign(form, formFromFields(value))
   baseline = formSignature(form)
+  uploadMessage.value = ''
   conflict.value = null
   restore.value = null
   pending.value = null
@@ -183,6 +223,7 @@ async function load() {
   cacheTimer = undefined
   loading.value = true
   detail.value = null
+  resetUpload()
   stopped.value = false
   csrfExpired.value = false
   saved.value = false
@@ -441,6 +482,181 @@ async function save() {
   }
 }
 
+async function registerArtifact(value: ArtifactUpload) {
+  const previous = detail.value
+  if (!previous || uploadDisabled.value) return
+  cacheNow()
+  uploading.value = true
+  uploadMessage.value = ''
+  const current = sequence
+  const owner = auth.identity?.userId
+  const active = () => current === sequence && owner === auth.identity?.userId
+  const slot = { kind: value.kind, caseOrder: value.caseOrder }
+  let sent = false
+  try {
+    const headers = await csrfHeader(csrfExpired.value)
+    if (!active()) return
+    csrfExpired.value = false
+    sent = true
+    const receipt = await uploadArtifact(previous.id, value, previous.revision, headers)
+    if (!active()) return
+    if (
+      !receipt ||
+      typeof receipt.artifactId !== 'string' ||
+      !/^\d+$/.test(receipt.artifactId) ||
+      typeof receipt.contentDigest !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(receipt.contentDigest) ||
+      receipt.byteSize !== value.file.size ||
+      receipt.kind !== value.kind ||
+      receipt.caseOrder !== value.caseOrder ||
+      receipt.displayOrder !== value.displayOrder
+    )
+      throw new Error('无法确认上传回执')
+    uploadPending.value = { slot, outcome: 'registered', receipt, requestId: null }
+  } catch (error) {
+    if (!active()) return
+    const failure = writeFailure(error)
+    const requestId = error instanceof ApiError ? error.requestId : null
+    const request = requestId ? ` 请求编号：${requestId}` : ''
+    if (error instanceof ApiError && error.code === 40100) {
+      openLoginRequired(requestId)
+      uploadMessage.value = `登录已失效。请重新登录后再上传文件。${request}`
+    } else if (failure.kind === 'csrf') {
+      clearCsrf()
+      csrfExpired.value = true
+      try {
+        await csrfHeader(true)
+        if (!active()) return
+        csrfExpired.value = false
+        uploadMessage.value = `安全凭据已更新，请手动再次上传。${request}`
+      } catch (refreshError) {
+        if (!active()) return
+        if (refreshError instanceof ApiError && refreshError.code === 40100)
+          openLoginRequired(refreshError.requestId)
+        uploadMessage.value = `暂时无法更新安全凭据，请稍后手动重试上传。${request}`
+      }
+    } else if (
+      failure.kind === 'rejected' &&
+      (failure.error.code === 40300 || failure.error.code === 40400)
+    ) {
+      stopped.value = true
+      copyFallback.value = true
+      uploadMessage.value =
+        failure.error.code === 40300
+          ? `当前账号没有管理员权限，已停止上传。${request}`
+          : `题目已不存在或不可编辑，已停止上传。${request}`
+    } else if (!sent) {
+      uploadMessage.value = `未能获取安全凭据，请稍后手动重试上传。${request}`
+    } else if (failure.kind === 'rejected') {
+      if (failure.error.code === 40910 || failure.error.code === 40000) {
+        const outcome = failure.error.code === 40910 ? 'stale' : 'rejected'
+        uploadPending.value = { slot, outcome, receipt: null, requestId }
+      } else {
+        uploadMessage.value = `服务器拒绝登记，请检查文件后手动重试。${request}`
+      }
+    } else {
+      uploadPending.value = { slot, outcome: 'unknown', receipt: null, requestId }
+    }
+  } finally {
+    if (active()) {
+      if (uploadPending.value) await refreshArtifacts(previous, active)
+      if (active()) uploading.value = false
+    }
+  }
+}
+
+async function refreshArtifacts(previous: ProblemDetail, active: () => boolean) {
+  const check = uploadPending.value
+  if (!check) return
+  const request = check.requestId ? ` 请求编号：${check.requestId}` : ''
+  const status = {
+    registered: '已收到登记回执',
+    stale: '草稿已有新修订，本次上传被拒绝',
+    rejected: '服务器拒绝了本次上传',
+    unknown: '上传结果待确认',
+  }[check.outcome]
+  uploadMessage.value = `${status}，正在读取最新清单。${request}`
+  try {
+    const result = await getProblem(previous.id, AbortSignal.timeout(15000))
+    if (!active()) return
+    if (
+      !validDetail(result) ||
+      result.id !== previous.id ||
+      result.draftId !== previous.draftId ||
+      result.revision < previous.revision ||
+      (check.outcome === 'stale' && result.revision === previous.revision)
+    )
+      throw new Error('无法确认测试数据清单')
+    const artifact = result.artifacts.find(
+      ({ kind, caseOrder }) => kind === check.slot.kind && caseOrder === check.slot.caseOrder,
+    )
+    if (
+      check.receipt &&
+      (result.revision <= previous.revision ||
+        artifact?.artifactId !== check.receipt.artifactId ||
+        artifact.contentDigest !== check.receipt.contentDigest ||
+        artifact.byteSize !== check.receipt.byteSize ||
+        artifact.displayOrder !== check.receipt.displayOrder)
+    )
+      throw new Error('尚未在清单中确认文件登记')
+
+    uploadPending.value = null
+    stopped.value = false
+    if (formSignature(formFromFields(result)) === baseline) {
+      detail.value = result
+      restoredRevision.value = null
+    } else if (!dirty.value) {
+      install(result)
+      saved.value = false
+    } else if (currentFields.value) {
+      openConflict(currentFields.value, previous.revision, result)
+    } else {
+      // Keep invalid raw input until it can enter the existing revision review on save.
+      restoredRevision.value = previous.revision
+      detail.value = result
+      baseline = formSignature(formFromFields(result))
+      message.value = '服务器已修改草稿。请修正当前输入，再点击保存进入差异对照。'
+    }
+    cacheNow()
+
+    if (check.receipt) {
+      registeredArtifactId.value = check.receipt.artifactId
+      uploadMessage.value = `文件已登记，清单已更新至修订号 ${result.revision}。`
+    } else if (artifact) {
+      uploadMessage.value = `${status}。修订号 ${result.revision} 的清单显示该槽位已有文件，请核对清单。${request}`
+    } else {
+      uploadMessage.value = `${status}。修订号 ${result.revision} 的清单中该槽位尚无文件，核对后可手动上传。${request}`
+    }
+  } catch (error) {
+    if (!active()) return
+    if (error instanceof ApiError && error.code === 40100) {
+      openLoginRequired(error.requestId)
+      uploadMessage.value = `${status}。登录已失效，请重新登录后查看清单。${request}`
+    } else if (error instanceof ApiError && (error.code === 40300 || error.code === 40400)) {
+      stopped.value = true
+      copyFallback.value = true
+      const reason = error.code === 40300 ? '当前账号没有管理员权限' : '题目已不存在或不可编辑'
+      uploadMessage.value = `${status}。${reason}，暂时无法确认清单。${request}`
+    } else {
+      uploadMessage.value = `${status}。暂时无法确认最新清单，请重新读取测试数据清单。${request}`
+    }
+  }
+}
+
+async function recheckArtifacts() {
+  const previous = detail.value
+  if (!previous || writing.value || authLost.value || !uploadPending.value) return
+  const current = sequence
+  const owner = auth.identity?.userId
+  const active = () => current === sequence && owner === auth.identity?.userId
+  uploading.value = true
+  try {
+    await refreshArtifacts(previous, active)
+  } finally {
+    if (active()) uploading.value = false
+  }
+}
+
 function openConflict(local: DraftFields, localRevision: number, server: ProblemDetail) {
   clearCsrf()
   stopped.value = false
@@ -550,6 +766,7 @@ function confirmMerge(merged: DraftFields, server: ProblemDetail) {
   Object.assign(form, formFromFields(merged))
   baseline = synced ? formSignature(form) : formSignature(installed)
   restoredRevision.value = null
+  uploadMessage.value = ''
   detail.value = server
   conflict.value = null
   stopped.value = false
@@ -566,6 +783,7 @@ function discardConflict(server: ProblemDetail) {
   Object.assign(form, formFromFields(server))
   baseline = formSignature(form)
   restoredRevision.value = null
+  uploadMessage.value = ''
   detail.value = server
   conflict.value = null
   stopped.value = false
@@ -581,8 +799,15 @@ function discardConflict(server: ProblemDetail) {
 async function canLeave() {
   cacheNow()
   if (auth.leaving) return true
-  if (saving.value) return false
-  if (!dirty.value && !conflict.value && !pending.value && !restore.value) return true
+  if (writing.value) return false
+  if (!dirty.value && !conflict.value && !pending.value && !restore.value && !uploadPending.value)
+    return true
+  if (uploadPending.value) {
+    const lost = cacheFailure ? '修改也未能暂存到本标签页，离开会丢失当前输入。' : ''
+    return window.confirm(
+      `${dirty.value ? '修改尚未保存到服务器，' : ''}测试数据清单尚未确认。${lost}离开后重新进入此题将读取服务器清单。确认离开？`,
+    )
+  }
   return window.confirm(
     cacheFailure
       ? '修改尚未保存到服务器，且未能暂存到本标签页。离开会丢失当前输入，建议先复制全部字段。确认离开？'
@@ -592,7 +817,14 @@ async function canLeave() {
 
 function beforeUnload(event: BeforeUnloadEvent) {
   cacheNow()
-  if (dirty.value || saving.value || pending.value || conflict.value || restore.value) {
+  if (
+    dirty.value ||
+    writing.value ||
+    pending.value ||
+    uploadPending.value ||
+    conflict.value ||
+    restore.value
+  ) {
     event.preventDefault()
     event.returnValue = ''
   }
@@ -602,14 +834,15 @@ watch(
   [
     () => JSON.stringify(form),
     () => auth.leaving,
-    () => saving.value,
-    () => pending.value,
+    writing,
+    pending,
+    uploadPending,
     () => (restore.value ? 'restore' : conflict.value ? 'conflict' : 'normal'),
   ],
   () => {
-    const state = saving.value
+    const state = writing.value
       ? 'busy'
-      : dirty.value || conflict.value || restore.value || pending.value
+      : dirty.value || conflict.value || restore.value || pending.value || uploadPending.value
         ? 'unsaved'
         : 'saved'
     setEditingState(auth.identity ? state : null)
@@ -631,6 +864,7 @@ watch(
     sequence++
     detail.value = null
     Object.assign(form, emptyForm())
+    resetUpload()
     saving.value = false
     loading.value = false
     stopped.value = true
@@ -665,7 +899,7 @@ onBeforeUnmount(() => {
       </div>
       <Button
         variant="outline"
-        :disabled="saving"
+        :disabled="writing"
         @click="router.push({ name: 'problems', query: route.query })"
         >返回题库</Button
       >
@@ -696,6 +930,7 @@ onBeforeUnmount(() => {
     <Button v-if="!loading && !detail && authLost" type="button" @click="relogin"
       >重新登录并返回本页</Button
     >
+    <p v-if="conflict && uploadMessage" class="notice" role="status">{{ uploadMessage }}</p>
     <ProblemConflictPanel
       v-if="detail && conflict"
       v-show="conflictVisible"
@@ -816,18 +1051,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </fieldset>
-      <section class="artifacts">
-        <h2>测试数据清单（只读）</h2>
-        <p v-if="!detail.artifacts.length">尚未登记测试数据。</p>
-        <ul v-else>
-          <li v-for="artifact in detail.artifacts" :key="artifact.artifactId">
-            {{ artifact.kind }} · 第 {{ artifact.caseOrder }} 组 · {{ artifact.fileName }} ·
-            {{ artifact.byteSize }} 字节 · 展示顺序 {{ artifact.displayOrder }}<br /><small
-              >SHA-256：{{ artifact.contentDigest }}</small
-            >
-          </li>
-        </ul>
-      </section>
       <footer>
         <p v-if="cacheNotice">{{ cacheNotice }}</p>
         <p v-else>修改会在输入后 1 秒内暂存到当前标签页，仍须手动保存到服务器。</p>
@@ -864,6 +1087,19 @@ onBeforeUnmount(() => {
         @focus="($event.target as HTMLTextAreaElement).select()"
       ></textarea>
     </form>
+    <ProblemArtifacts
+      v-if="detail"
+      v-show="!conflict"
+      :key="detail.id"
+      :artifacts="detail.artifacts"
+      :disabled="uploadDisabled"
+      :busy="uploading"
+      :can-refresh="!!uploadPending && !authLost"
+      :message="uploadMessage"
+      :registered-id="registeredArtifactId"
+      @upload="registerArtifact"
+      @refresh="recheckArtifacts"
+    />
   </section>
 </template>
 
@@ -884,7 +1120,6 @@ h1 {
   font-size: 24px;
   font-weight: 650;
 }
-h2,
 legend {
   font-size: 16px;
   font-weight: 600;
@@ -900,8 +1135,7 @@ form {
   gap: 20px;
   margin-top: 24px;
 }
-fieldset,
-.artifacts {
+fieldset {
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -978,10 +1212,6 @@ select:focus-visible {
   background: var(--background);
   font: inherit;
   font-size: 12px;
-}
-li {
-  margin: 12px 0;
-  overflow-wrap: anywhere;
 }
 @media (max-width: 760px) {
   .resources {

@@ -1,5 +1,5 @@
 import { request } from '@/api/http'
-import type { ProblemDetail, ProblemPage } from '@/types/api'
+import type { ArtifactManifest, ProblemDetail, ProblemPage } from '@/types/api'
 
 export interface ProblemQuery {
   title?: string
@@ -27,8 +27,8 @@ export function listProblems(query: ProblemQuery): Promise<ProblemPage> {
   return request<ProblemPage>(`/admin/problems?${params}`)
 }
 
-export function getProblem(id: string): Promise<ProblemDetail> {
-  return request<ProblemDetail>(`/admin/problems/${id}`)
+export function getProblem(id: string, signal?: AbortSignal): Promise<ProblemDetail> {
+  return request<ProblemDetail>(`/admin/problems/${id}`, { signal })
 }
 
 export type DraftFields = Pick<
@@ -54,6 +54,35 @@ export async function saveProblem(
     method: 'PATCH',
     body: { ...fields, expectedRevision },
     headers,
+  })
+}
+
+export type ArtifactKind = 'SAMPLE_INPUT' | 'SAMPLE_OUTPUT' | 'HIDDEN_INPUT' | 'HIDDEN_OUTPUT'
+
+export interface ArtifactUpload {
+  file: File
+  kind: ArtifactKind
+  caseOrder: number
+  displayOrder: number
+}
+
+export function uploadArtifact(
+  id: string,
+  upload: ArtifactUpload,
+  expectedRevision: number,
+  headers: Record<string, string>,
+): Promise<ArtifactManifest> {
+  const body = new FormData()
+  body.set('file', upload.file)
+  body.set('kind', upload.kind)
+  body.set('caseOrder', String(upload.caseOrder))
+  body.set('displayOrder', String(upload.displayOrder))
+  body.set('expectedRevision', String(expectedRevision))
+  return request<ArtifactManifest>(`/admin/problems/${id}/draft/artifacts`, {
+    method: 'POST',
+    body,
+    headers,
+    signal: AbortSignal.timeout(30000),
   })
 }
 
