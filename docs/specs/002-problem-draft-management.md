@@ -65,6 +65,9 @@ problem 管理接口需要"会话认证 + 管理员角色 + 实时账户核验"�
 | PATCH | `/admin/problems/{id}/draft` | CAS 保存可编辑字段 + expectedRevision |
 | DELETE | `/admin/problems/{id}` | 逻辑删除 DRAFT 题目;携带 expectedRevision |
 | POST | `/admin/problems/{id}/draft/artifacts` | 登记测试数据文件(multipart);返回 artifactId、contentDigest、byteSize |
+| PUT | `/admin/problems/{id}/draft/artifacts/{artifactId}` | 替换已有槽位的文件(multipart);槽位与展示顺序不变 |
+| DELETE | `/admin/problems/{id}/draft/artifacts/{artifactId}` | 按 expectedRevision 物理删除一个槽位,释放给后续登记 |
+| PATCH | `/admin/problems/{id}/draft/artifacts` | 按 expectedRevision 一次调整若干清单的 displayOrder |
 
 - 响应统一 `{code,data,message,requestId,serverTime}`,`code=0` 成功;身份与详情响应 `Cache-Control: no-store`。
 - 所有写操作要求 CSRF 头;修改类命令的"必要理由"字段本切片不引入(无发布/下架语义),留给版本切片。
@@ -100,5 +103,6 @@ problem 管理接口需要"会话认证 + 管理员角色 + 实时账户核验"�
 - 05 §3.2 的修订与 ADR-0001 随本切片实现提交;005 文档版本头(V1.4 vs V1.5 记录不一致)顺带修正。
 - `user_account` 的 snake_case+AUTO_INCREMENT 与 04 §11.1 的偏差记录为遗留,不在本切片修正。
 - 实现评审冻结：同一草稿的 `kind + caseOrder` 槽位重复登记返回 400，不替换；同摘要可由其他槽位或题目独立引用。登记要求 expectedRevision，成功递增草稿修订。caseOrder 为 1～20，displayOrder 为 0～10000；样例与隐藏组数合计最多 20，达到上限仍可补齐既有组的另一侧。无引用对象与临时残留暂不自动清理，部署方保留受控清理边界。
+- 槽位维护（FR-12 替换/删除/排序）沿用上述登记契约扩展，不改变 POST 行为：替换为独立的 `PUT .../artifacts/{artifactId}`（multipart 仅 `file` + `expectedRevision`），保持 kind、caseOrder、displayOrder 不变，只更新摘要/大小/文件名，旧摘要对象保留；删除为物理删除清单行（槽位唯一约束不含 isDelete），槽位立即释放并可用新 artifactId 重新登记，受保护卷上的摘要对象不删除，因为可能被其他清单或题目引用；排序为 `PATCH .../draft/artifacts`，items 非空、artifactId 不重复、displayOrder 0～10000，同一事务内应用后递增一次 revision，返回按 `kind, displayOrder, caseOrder, id` 排序的完整清单。三者过期 expectedRevision 均返回 409/40910 且不产生可见修改，跨草稿或不存在的 artifactId 统一 404/40400。审计新增 `ARTIFACT_REPLACE` / `ARTIFACT_DELETE` / `ARTIFACT_ORDER`，由迁移 V5 放宽审计事件 CHECK。
 - DELETE 使用 expectedRevision 查询参数；重复相同已接受修订幂等返回 200，不重复审计，已删除题目携带其他修订返回 404。列表用 includeDeleted=true 显式包含已删除条目，详情不读取已删除题目。
 - 需求追踪:FR-11 的发布/下架/删除条款、FR-12 的校验条款均不在本切片验收范围;本切片只主张草稿与数据登记部分。

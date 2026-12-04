@@ -2,10 +2,12 @@ package com.jack.bytejudge.problem.artifact.infrastructure.persistence.mapper;
 
 import com.jack.bytejudge.problem.artifact.infrastructure.persistence.entity.ArtifactManifestEntity;
 import com.jack.bytejudge.problem.artifact.infrastructure.persistence.entity.ProblemArtifactEntity;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -70,13 +72,51 @@ public interface ProblemArtifactMapper {
 
     /**
      * Ordered by kind first so the four test-data groups stay together in the detail view; the
-     * identifier breaks any remaining tie deterministically.
+     * display order then orders manifests of the same kind, and the identifier breaks any
+     * remaining tie deterministically. Existing rows default to displayOrder 0, so their order
+     * stays the case order.
      */
     @Select("""
             SELECT id, contentDigest, byteSize, fileName, kind, caseOrder, displayOrder
             FROM problem_artifact
             WHERE problemId = #{problemId} AND isDelete = 0
-            ORDER BY kind, caseOrder, displayOrder, id
+            ORDER BY kind, displayOrder, caseOrder, id
             """)
     List<ArtifactManifestEntity> findLiveByProblemId(@Param("problemId") long problemId);
+
+    /**
+     * Draft-scoped read: an identifier belonging to another draft is never reachable through a
+     * problem route.
+     */
+    @Select("""
+            SELECT id, contentDigest, byteSize, fileName, kind, caseOrder, displayOrder
+            FROM problem_artifact
+            WHERE draftId = #{draftId} AND id = #{artifactId} AND isDelete = 0
+            """)
+    ArtifactManifestEntity findLiveById(@Param("draftId") long draftId,
+                                        @Param("artifactId") long artifactId);
+
+    @Update("""
+            UPDATE problem_artifact
+            SET contentDigest = #{contentDigest}, byteSize = #{byteSize}, fileName = #{fileName},
+                updatedAt = UTC_TIMESTAMP(3)
+            WHERE draftId = #{draftId} AND id = #{artifactId} AND isDelete = 0
+            """)
+    int updateContent(@Param("draftId") long draftId, @Param("artifactId") long artifactId,
+                      @Param("contentDigest") String contentDigest,
+                      @Param("byteSize") long byteSize, @Param("fileName") String fileName);
+
+    @Delete("""
+            DELETE FROM problem_artifact
+            WHERE draftId = #{draftId} AND id = #{artifactId} AND isDelete = 0
+            """)
+    int deleteLive(@Param("draftId") long draftId, @Param("artifactId") long artifactId);
+
+    @Update("""
+            UPDATE problem_artifact
+            SET displayOrder = #{displayOrder}, updatedAt = UTC_TIMESTAMP(3)
+            WHERE draftId = #{draftId} AND id = #{artifactId} AND isDelete = 0
+            """)
+    int updateDisplayOrder(@Param("draftId") long draftId, @Param("artifactId") long artifactId,
+                           @Param("displayOrder") int displayOrder);
 }

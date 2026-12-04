@@ -234,6 +234,27 @@ class DraftServiceTest {
             public List<ArtifactManifest> findLiveByProblemId(long problemId) {
                 return List.of();
             }
+
+            @Override
+            public java.util.Optional<ArtifactManifest> findLiveById(long draftId, long artifactId) {
+                return java.util.Optional.empty();
+            }
+
+            @Override
+            public boolean updateContent(long draftId, long artifactId, String contentDigest,
+                                         long byteSize, String fileName) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public boolean deleteLive(long draftId, long artifactId) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public boolean updateDisplayOrder(long draftId, long artifactId, int displayOrder) {
+                throw new UnsupportedOperationException();
+            }
         });
     }
 

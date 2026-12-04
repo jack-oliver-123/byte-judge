@@ -12,6 +12,7 @@ import com.jack.bytejudge.problem.artifact.infrastructure.persistence.mapper.Pro
 import org.springframework.dao.DuplicateKeyException;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Manifest adapter. Identifiers are generated here, inside the caller's write transaction, so the
@@ -61,6 +62,28 @@ public final class MybatisArtifactManifestRepository implements ArtifactManifest
         return mapper.findLiveByProblemId(problemId).stream()
                 .map(MybatisArtifactManifestRepository::toManifest)
                 .toList();
+    }
+
+    @Override
+    public Optional<ArtifactManifest> findLiveById(long draftId, long artifactId) {
+        return Optional.ofNullable(mapper.findLiveById(draftId, artifactId))
+                .map(MybatisArtifactManifestRepository::toManifest);
+    }
+
+    @Override
+    public boolean updateContent(long draftId, long artifactId, String contentDigest, long byteSize,
+                                 String fileName) {
+        return mapper.updateContent(draftId, artifactId, contentDigest, byteSize, fileName) == 1;
+    }
+
+    @Override
+    public boolean deleteLive(long draftId, long artifactId) {
+        return mapper.deleteLive(draftId, artifactId) == 1;
+    }
+
+    @Override
+    public boolean updateDisplayOrder(long draftId, long artifactId, int displayOrder) {
+        return mapper.updateDisplayOrder(draftId, artifactId, displayOrder) == 1;
     }
 
     private static ArtifactManifest toManifest(ArtifactManifestEntity row) {
