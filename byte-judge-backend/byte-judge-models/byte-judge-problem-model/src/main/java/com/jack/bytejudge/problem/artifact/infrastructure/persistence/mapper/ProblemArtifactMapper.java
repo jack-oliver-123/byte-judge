@@ -84,6 +84,14 @@ public interface ProblemArtifactMapper {
             """)
     List<ArtifactManifestEntity> findLiveByProblemId(@Param("problemId") long problemId);
 
+    @Select("""
+            SELECT id, contentDigest, byteSize, fileName, kind, caseOrder, displayOrder
+            FROM problem_artifact
+            WHERE draftId = #{draftId} AND isDelete = 0
+            ORDER BY kind, caseOrder, displayOrder, id
+            """)
+    List<ArtifactManifestEntity> findLiveByDraftId(@Param("draftId") long draftId);
+
     /**
      * Draft-scoped read: an identifier belonging to another draft is never reachable through a
      * problem route.

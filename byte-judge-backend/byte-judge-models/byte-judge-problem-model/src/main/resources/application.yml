@@ -35,6 +35,9 @@ byte-judge:
     # Root of the protected volume for test-case artifacts. Content is addressed by digest below
     # this directory; the path never appears in an API response.
     artifact-root: ${BYTE_JUDGE_ARTIFACT_ROOT:.local/artifacts}
+  validation:
+    # Internal/test write-back endpoint and manual executor; production leaves this disabled.
+    result-endpoint-enabled: ${BYTE_JUDGE_VALIDATION_RESULT_ENDPOINT_ENABLED:false}
 server:
   port: ${SERVER_PORT:8082}
 logging:

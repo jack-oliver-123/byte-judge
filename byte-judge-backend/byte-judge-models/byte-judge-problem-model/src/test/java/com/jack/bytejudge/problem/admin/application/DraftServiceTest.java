@@ -25,6 +25,7 @@ import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEntry;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEvent;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditOutcome;
+import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -41,7 +42,9 @@ class DraftServiceTest {
 
     private final FakeRepository repository = new FakeRepository();
     private final RecordingAudit audit = new RecordingAudit();
-    private final DraftService service = new DraftService(repository, audit, emptyCatalog());
+    private final RecordingInvalidator invalidator = new RecordingInvalidator();
+    private final DraftService service = new DraftService(repository, audit, emptyCatalog(),
+            invalidator);
 
     @Test
     void creationAllocatesTheProblemNumberAndAuditsInTheSameUseCase() {
@@ -72,6 +75,7 @@ class DraftServiceTest {
         assertThat(repository.updateCalls).isOne();
         assertThat(audit.entries).singleElement()
                 .extracting(ProblemAuditEntry::event).isEqualTo(ProblemAuditEvent.PROBLEM_UPDATE);
+        assertThat(invalidator.calls).containsExactly("11:22:DRAFT_SAVE");
     }
 
     @Test
@@ -241,6 +245,11 @@ class DraftServiceTest {
             }
 
             @Override
+            public List<ArtifactManifest> findLiveByDraftId(long draftId) {
+                return List.of();
+            }
+
+            @Override
             public boolean updateContent(long draftId, long artifactId, String contentDigest,
                                          long byteSize, String fileName) {
                 throw new UnsupportedOperationException();
@@ -264,6 +273,16 @@ class DraftServiceTest {
         @Override
         public void record(ProblemAuditEntry entry) {
             entries.add(entry);
+        }
+    }
+
+    private static final class RecordingInvalidator implements DraftValidationInvalidator {
+        private final List<String> calls = new ArrayList<>();
+
+        @Override
+        public void invalidateDraft(long problemId, long draftId, long operatorId,
+                                    String operatorAccount, String requestId, String reason) {
+            calls.add(problemId + ":" + draftId + ":" + reason);
         }
     }
 

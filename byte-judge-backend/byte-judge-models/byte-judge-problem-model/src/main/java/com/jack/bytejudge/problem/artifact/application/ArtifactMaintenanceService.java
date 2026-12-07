@@ -19,6 +19,7 @@ import com.jack.bytejudge.problem.artifact.domain.repository.ArtifactManifestRep
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEntry;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEvent;
+import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
 
 import java.util.HashSet;
 import java.util.List;
@@ -39,15 +40,18 @@ public final class ArtifactMaintenanceService {
     private final DraftArtifactSeam drafts;
     private final ProblemAudit audit;
     private final ArtifactUnitOfWork unitOfWork;
+    private final DraftValidationInvalidator invalidator;
 
     public ArtifactMaintenanceService(ArtifactStore store, ArtifactManifestRepository manifests,
                                       DraftArtifactSeam drafts, ProblemAudit audit,
-                                      ArtifactUnitOfWork unitOfWork) {
+                                      ArtifactUnitOfWork unitOfWork,
+                                      DraftValidationInvalidator invalidator) {
         this.store = store;
         this.manifests = manifests;
         this.drafts = drafts;
         this.audit = audit;
         this.unitOfWork = unitOfWork;
+        this.invalidator = invalidator;
     }
 
     public ArtifactChange replace(ReplaceArtifactCommand command) {
@@ -83,6 +87,8 @@ public final class ArtifactMaintenanceService {
                 throw new ArtifactNotFoundException();
             }
             advance(draftId, command.expectedRevision());
+            invalidate(draftId, command.problemId(), command.operatorId(),
+                    command.operatorAccount(), command.requestId(), "ARTIFACT_REPLACE");
             audit.record(ProblemAuditEntry.artifactReplaced(command.operatorId(),
                     command.operatorAccount(), command.problemId(), command.requestId()));
             return new ArtifactChange(current.id(), stored.contentDigest(), stored.byteSize(),
@@ -101,6 +107,8 @@ public final class ArtifactMaintenanceService {
                 throw new ArtifactNotFoundException();
             }
             advance(draftId, command.expectedRevision());
+            invalidate(draftId, command.problemId(), command.operatorId(),
+                    command.operatorAccount(), command.requestId(), "ARTIFACT_DELETE");
             audit.record(ProblemAuditEntry.artifactDeleted(command.operatorId(),
                     command.operatorAccount(), command.problemId(), command.requestId()));
             return new ArtifactDeletion(current.id(), command.expectedRevision() + 1);
@@ -121,6 +129,8 @@ public final class ArtifactMaintenanceService {
                 }
             }
             advance(draftId, command.expectedRevision());
+            invalidate(draftId, command.problemId(), command.operatorId(),
+                    command.operatorAccount(), command.requestId(), "ARTIFACT_ORDER");
             audit.record(ProblemAuditEntry.artifactReordered(command.operatorId(),
                     command.operatorAccount(), command.problemId(), command.requestId()));
             return new ArtifactReorder(
@@ -138,6 +148,12 @@ public final class ArtifactMaintenanceService {
         if (!drafts.advanceRevision(draftId, expectedRevision)) {
             throw new DraftArtifactSeam.RevisionConflictException();
         }
+    }
+
+    /** Joins the caller's transaction; only called after a successful revision advance. */
+    private void invalidate(long draftId, long problemId, long operatorId, String operatorAccount,
+                            String requestId, String reason) {
+        invalidator.invalidateDraft(problemId, draftId, operatorId, operatorAccount, requestId, reason);
     }
 
     /**

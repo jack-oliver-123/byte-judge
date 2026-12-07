@@ -18,6 +18,7 @@ import com.jack.bytejudge.problem.admin.domain.repository.ProblemDraftRepository
 import com.jack.bytejudge.problem.artifact.application.ArtifactCatalog;
 import com.jack.bytejudge.problem.artifact.application.port.DraftArtifactSeam;
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
+import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEntry;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,11 +40,14 @@ public class DraftService implements DraftArtifactSeam {
     private final ProblemDraftRepository drafts;
     private final ProblemAudit audit;
     private final ArtifactCatalog artifacts;
+    private final DraftValidationInvalidator invalidator;
 
-    public DraftService(ProblemDraftRepository drafts, ProblemAudit audit, ArtifactCatalog artifacts) {
+    public DraftService(ProblemDraftRepository drafts, ProblemAudit audit, ArtifactCatalog artifacts,
+                        DraftValidationInvalidator invalidator) {
         this.drafts = drafts;
         this.audit = audit;
         this.artifacts = artifacts;
+        this.invalidator = invalidator;
     }
 
     /** Title-only creation allocates the permanent problem number and the first revision (0). */
@@ -102,6 +106,9 @@ public class DraftService implements DraftArtifactSeam {
         if (!updated) {
             throw new DraftVersionConflictException(toDetail(liveDetail(command.problemId())));
         }
+        invalidator.invalidateDraft(command.problemId(), current.draft().id(),
+                command.actor().userId(), command.actor().account(), command.requestId(),
+                "DRAFT_SAVE");
         audit.record(ProblemAuditEntry.problemUpdated(command.actor().userId(),
                 command.actor().account(), command.problemId(), command.requestId()));
         return toDetail(liveDetail(command.problemId()));

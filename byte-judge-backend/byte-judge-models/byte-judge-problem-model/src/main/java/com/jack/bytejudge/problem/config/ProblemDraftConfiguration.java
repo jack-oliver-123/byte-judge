@@ -8,6 +8,7 @@ import com.jack.bytejudge.problem.admin.infrastructure.persistence.mapper.Proble
 import com.jack.bytejudge.problem.admin.infrastructure.persistence.repository.MybatisProblemDraftRepository;
 import com.jack.bytejudge.problem.artifact.application.ArtifactCatalog;
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
+import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,7 +30,7 @@ public class ProblemDraftConfiguration {
     /** The draft lifecycle owns the locking and revision rules used by artifact registration. */
     @Bean
     DraftService draftService(ProblemDraftRepository drafts, ProblemAudit audit,
-                              ArtifactCatalog artifacts) {
-        return new DraftService(drafts, audit, artifacts);
+                              ArtifactCatalog artifacts, DraftValidationInvalidator invalidator) {
+        return new DraftService(drafts, audit, artifacts, invalidator);
     }
 }
