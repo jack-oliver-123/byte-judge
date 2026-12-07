@@ -36,7 +36,7 @@ PATCH 携带完整可编辑字段集：`title`、`statement`、`inputDescription
 
 上传使用 multipart 字段 `file`、`kind`、`caseOrder`、`displayOrder`、`expectedRevision`。kind 使用 `SAMPLE_INPUT` / `SAMPLE_OUTPUT` / `HIDDEN_INPUT` / `HIDDEN_OUTPUT`；同类输入与输出按 caseOrder 组成一组，displayOrder 表示展示顺序。草稿可以先登记一组的一侧，样例与隐藏数据合计最多 20 组。
 
-每文件最多 1 MiB（1048576 字节），允许零字节文件，缺少 file part 无效。回执包含 artifactId、SHA-256 contentDigest 和 byteSize。文件按摘要存放在 `BYTE_JUDGE_ARTIFACT_ROOT` 受保护卷；文件名只作清单元信息，API 不接受或返回存储路径，隐藏数据内容不进入响应或日志。相同内容可被不同题目或数据槽位引用，共用不可变文件对象。同一草稿的 `kind + caseOrder` 槽位只能登记一次，重复登记返回 400；不同槽位可复用同一摘要。caseOrder 为 1～20，displayOrder 为 0～10000。成功登记递增草稿 revision，继续编辑前读取最新详情。
+每文件最多 1 MiB（1048576 字节），超过时返回 HTTP 413、`code=41300`；草稿已有 20 组时再登记新组返回 HTTP 400、`code=40001`，补齐已有组的另一侧仍允许。允许零字节文件，缺少 file part 无效。回执包含 artifactId、SHA-256 contentDigest 和 byteSize。文件按摘要存放在 `BYTE_JUDGE_ARTIFACT_ROOT` 受保护卷；文件名只作清单元信息，API 不接受或返回存储路径，隐藏数据内容不进入响应或日志。相同内容可被不同题目或数据槽位引用，共用不可变文件对象。同一草稿的 `kind + caseOrder` 槽位只能登记一次，重复登记返回 400；不同槽位可复用同一摘要。caseOrder 为 1～20，displayOrder 为 0～10000。成功登记递增草稿 revision，继续编辑前读取最新详情。
 
 文件在数据库事务外完成有界读取、摘要计算和同卷原子落盘，随后在数据库事务内登记清单、更新草稿 revision 并写审计。失败事务不会留下可见的清单引用；已经落盘但无引用的对象暂时保留，本切片不自动清理。备份和恢复时需共同保留题目库与文件卷。
 
@@ -55,11 +55,13 @@ PATCH 携带完整可编辑字段集：`title`、`statement`、`inputDescription
 | HTTP / code | 含义 |
 | --- | --- |
 | 400 / 40000 | 字段、资源限制或文件登记请求无效 |
+| 400 / 40001 | 样例与隐藏数据已满 20 组，不能登记新组 |
 | 401 / 40100 | 未登录或会话已失效 |
 | 403 / 40300 | 当前角色无管理员权限 |
 | 403 / 40301 | CSRF 缺失或无效 |
 | 404 / 40400 | 题目不存在或不可用于当前操作 |
 | 409 / 40910 | 草稿 revision 冲突；保存冲突时带当前详情 |
+| 413 / 41300 | 单个上传文件超过 1 MiB |
 | 503 / 50300 | 身份权威、会话存储或业务存储无法完成必需操作 |
 
 所有写请求发送当前 CSRF 请求头，登录或退出后重新取得 token。不得以 `X-User-*` 等身份头代替会话；内部核验凭据仅由受控服务进程持有。

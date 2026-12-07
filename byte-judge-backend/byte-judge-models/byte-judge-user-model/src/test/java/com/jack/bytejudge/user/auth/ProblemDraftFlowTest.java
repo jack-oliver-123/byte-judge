@@ -587,8 +587,10 @@ class ProblemDraftFlowTest {
         revision += 1;
         byte[] tooLarge = java.util.Arrays.copyOf(max, 1_048_577);
         var oversize = upload(admin, problemId, revision, "HIDDEN_OUTPUT", 4, 3, "too-large.out", tooLarge);
-        assertThat(oversize.statusCode()).as(oversize.body()).isEqualTo(400);
-        assertThat(json(oversize).path("code").asInt(-1)).isEqualTo(40000);
+        assertThat(oversize.statusCode()).as(oversize.body()).isEqualTo(413);
+        assertThat(json(oversize).path("code").asInt(-1)).isEqualTo(41300);
+        assertThat(system.problemAuditDump()).as("the rejection reason is SIZE, not a generic INVALID")
+                .contains("|ARTIFACT_UPLOAD|REJECTED|SIZE|");
         assertThat(system.artifactRowCount(problemId))
                 .as("a rejected upload leaves no manifest").isEqualTo(4);
 
@@ -617,7 +619,9 @@ class ProblemDraftFlowTest {
 
         var overCap = upload(admin, problemId, revision, "SAMPLE_INPUT", 11, 0, "over.in", new byte[]{21});
         assertThat(overCap.statusCode()).as(overCap.body()).isEqualTo(400);
-        assertThat(json(overCap).path("code").asInt(-1)).isEqualTo(40000);
+        assertThat(json(overCap).path("code").asInt(-1)).isEqualTo(40001);
+        assertThat(system.problemAuditDump()).as("the rejection reason is GROUP_LIMIT, not a generic INVALID")
+                .contains("|ARTIFACT_UPLOAD|REJECTED|GROUP_LIMIT|");
 
         // The 20-group budget is unchanged; filling the other half of an existing group is not a
         // new group and must still be accepted.
