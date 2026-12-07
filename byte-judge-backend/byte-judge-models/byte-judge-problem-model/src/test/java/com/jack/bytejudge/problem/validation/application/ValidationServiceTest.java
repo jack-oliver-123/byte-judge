@@ -62,6 +62,10 @@ class ValidationServiceTest {
     private final ValidationService service = new ValidationService(drafts, manifests, rounds,
             executor, new DirectUnitOfWork(), audit, new FixedIdentifiers(),
             Clock.fixed(NOW, ZoneOffset.UTC));
+    private final FailingExecutor failingExecutor = new FailingExecutor();
+    private final ValidationService failingService = new ValidationService(drafts, manifests, rounds,
+            failingExecutor, new DirectUnitOfWork(), audit, new FixedIdentifiers(),
+            Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void startFreezesTheDraftAndDispatchesOnlyAfterTheRoundExists() {
@@ -84,6 +88,37 @@ class ValidationServiceTest {
         });
         assertThat(audit.entries).singleElement()
                 .extracting(ProblemAuditEntry::event).isEqualTo(ProblemAuditEvent.VALIDATION_START);
+    }
+
+    @Test
+    void executorDispatchFailureEndsTheRoundFailedWithoutThrowingToHttp() {
+        var started = failingService.start(new StartValidationCommand(11L, 3L, "JAVA_21", ENV,
+                ACTOR, "r"));
+
+        assertThat(started.status()).isEqualTo(ValidationStatus.FAILED);
+        assertThat(failingExecutor.attempts).isEqualTo(1);
+        ValidationRound round = rounds.rounds.get(0);
+        assertThat(round.status()).isEqualTo(ValidationStatus.FAILED);
+        assertThat(round.finishedAt()).isEqualTo(NOW);
+        assertThat(round.failureReason()).isEqualTo("EXECUTOR_UNAVAILABLE");
+        assertThat(round.failureReason()).hasSizeLessThanOrEqualTo(48);
+        // The cases never ran: their verdicts stay NULL. The failure reason lives on the round
+        // only, so no internal detail is duplicated per case.
+        assertThat(rounds.cases).hasSize(4);
+        assertThat(rounds.findCaseResults(started.roundId()))
+                .allSatisfy(c -> {
+                    assertThat(c.verdict()).isNull();
+                    assertThat(c.failureReason()).isNull();
+                });
+        assertThat(rounds.verdicts).isEmpty();
+        assertThat(audit.entries).extracting(ProblemAuditEntry::event)
+                .containsExactly(ProblemAuditEvent.VALIDATION_START, ProblemAuditEvent.VALIDATION_FAIL);
+        assertThat(audit.entries).last().satisfies(entry -> {
+            assertThat(entry.outcome()).isEqualTo(com.jack.bytejudge.problem.audit.domain.model.ProblemAuditOutcome.SUCCESS);
+            assertThat(entry.reason()).isEqualTo("EXECUTOR_UNAVAILABLE");
+        });
+        assertThat(failingService.latest(11L).status()).isEqualTo("FAILED");
+        assertThat(failingService.latest(11L).failureReason()).isEqualTo("EXECUTOR_UNAVAILABLE");
     }
 
     @Test
@@ -287,6 +322,18 @@ class ValidationServiceTest {
         @Override
         public void dispatch(ValidationExecution execution) {
             executions.add(execution);
+        }
+    }
+
+    /** Mirrors UnavailableValidationExecutor: throws after the round has been committed. */
+    private static final class FailingExecutor implements ValidationExecutor {
+        private int attempts;
+
+        @Override
+        public void dispatch(ValidationExecution execution) {
+            attempts++;
+            throw new IllegalStateException("No validation executor is configured; round "
+                    + execution.roundId() + " remains RUNNING.");
         }
     }
 
