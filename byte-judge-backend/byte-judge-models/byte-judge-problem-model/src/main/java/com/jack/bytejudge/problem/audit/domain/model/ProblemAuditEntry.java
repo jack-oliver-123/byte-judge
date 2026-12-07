@@ -89,6 +89,49 @@ public record ProblemAuditEntry(ProblemAuditEvent event, ProblemAuditOutcome out
                 operatorAccount, reason, problemId, requestId);
     }
 
+    public static ProblemAuditEntry validationStarted(long operatorId, String operatorAccount,
+                                                      long problemId, String requestId) {
+        return success(ProblemAuditEvent.VALIDATION_START, operatorId, operatorAccount, "STARTED",
+                problemId, requestId);
+    }
+
+    public static ProblemAuditEntry validationStartRejected(long operatorId, String operatorAccount,
+                                                            String reason, long problemId,
+                                                            String requestId) {
+        return new ProblemAuditEntry(ProblemAuditEvent.VALIDATION_START,
+                ProblemAuditOutcome.REJECTED, operatorId, operatorAccount, reason, problemId,
+                requestId);
+    }
+
+    public static ProblemAuditEntry validationPassed(long operatorId, String operatorAccount,
+                                                     long problemId, String requestId) {
+        return success(ProblemAuditEvent.VALIDATION_PASS, operatorId, operatorAccount, "PASSED",
+                problemId, requestId);
+    }
+
+    public static ProblemAuditEntry validationFailed(long operatorId, String operatorAccount,
+                                                     String reason, long problemId,
+                                                     String requestId) {
+        return new ProblemAuditEntry(ProblemAuditEvent.VALIDATION_FAIL,
+                ProblemAuditOutcome.SUCCESS, operatorId, operatorAccount, reason, problemId,
+                requestId);
+    }
+
+    public static ProblemAuditEntry validationInvalidated(long operatorId, String operatorAccount,
+                                                          String reason, long problemId,
+                                                          String requestId) {
+        return success(ProblemAuditEvent.VALIDATION_INVALIDATE, operatorId, operatorAccount, reason,
+                problemId, requestId);
+    }
+
+    public static ProblemAuditEntry validationResultRejected(long operatorId, String operatorAccount,
+                                                             String reason, long problemId,
+                                                             String requestId) {
+        return new ProblemAuditEntry(ProblemAuditEvent.VALIDATION_RESULT_REJECTED,
+                ProblemAuditOutcome.REJECTED, operatorId, operatorAccount, reason, problemId,
+                requestId);
+    }
+
     private static ProblemAuditEntry success(ProblemAuditEvent event, long operatorId,
                                              String operatorAccount, String reason,
                                              long problemId, String requestId) {
