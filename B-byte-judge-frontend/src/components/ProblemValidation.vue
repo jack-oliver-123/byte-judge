@@ -22,6 +22,7 @@ import {
 import type {
   ValidationCaseResult,
   ValidationLanguage,
+  ValidationRoundStatus,
   ValidationStatus,
   ValidationStatusDetail,
   ValidationVerdict,
@@ -71,24 +72,29 @@ const verdictLabels: Record<ValidationVerdict, string> = {
 }
 
 const language: ValidationLanguage = 'JAVA_21'
+const roundStatuses: ValidationRoundStatus[] = ['RUNNING', 'PASSED', 'FAILED', 'INVALIDATED']
 const latest = ref<ValidationStatusDetail | null>(null)
 const cases = ref<ValidationCaseResult[]>([])
+const casesLoaded = ref(false)
 const loadingStatus = ref(false)
 const starting = ref(false)
 const stale = ref(false)
+const blocked = ref(false)
 const message = ref('')
 let sequence = 0
 let pollTimer: number | undefined
 
-const status = computed<ValidationStatus>(() => latest.value?.status ?? 'UNVERIFIED')
-const statusIcon = computed(() => statusIcons[status.value])
-const statusLabel = computed(() => statusLabels[status.value])
+// 读取失败时状态未知，不显示成「未验证」。
+const status = computed<ValidationStatus | null>(() => latest.value?.status ?? null)
+const statusIcon = computed(() => (status.value ? statusIcons[status.value] : AlertCircle))
+const statusLabel = computed(() => (status.value ? statusLabels[status.value] : '未知'))
 const canStart = computed(
   () =>
     !props.disabled &&
     !starting.value &&
     !loadingStatus.value &&
     !stale.value &&
+    !blocked.value &&
     !!props.environmentId,
 )
 const isInvalidated = computed(() => status.value === 'INVALIDATED')
@@ -125,18 +131,30 @@ function requestSuffix(error: unknown): string {
   return error instanceof ApiError && error.requestId ? ` 请求编号：${error.requestId}` : ''
 }
 
-// D4 未冻结 invalidation 响应字段名；这里只核对接口可达，失效判定以 latest.status 为准。
-async function checkInvalidation(current: number, signal: AbortSignal) {
-  await getValidationInvalidation(props.problemId, signal)
-  return current === sequence
+async function loadCases(roundId: string, signal: AbortSignal, current: number) {
+  casesLoaded.value = false
+  try {
+    const value = await getValidationCases(props.problemId, roundId, signal)
+    if (current === sequence) {
+      cases.value = value
+      casesLoaded.value = true
+    }
+  } catch (error) {
+    if (current !== sequence) return
+    cases.value = []
+    casesLoaded.value = false
+    if (error instanceof ApiError && error.code === 40100) {
+      emit('login-required', error.requestId)
+      message.value = `登录已失效，测试点结果未更新，请重新登录后返回本页。${requestSuffix(error)}`
+    } else {
+      message.value = `测试点结果读取失败，请重试。${requestSuffix(error)}`
+    }
+  }
 }
 
-async function loadCases(roundId: string, signal: AbortSignal, current: number) {
-  try {
-    cases.value = await getValidationCases(props.problemId, roundId, signal)
-  } catch {
-    if (current === sequence) cases.value = []
-  }
+// invalidation 端点失败不影响 latest 状态展示。
+function checkInvalidation(signal: AbortSignal) {
+  void getValidationInvalidation(props.problemId, signal).catch(() => {})
 }
 
 async function refreshStatus(current: number, silent = false) {
@@ -144,10 +162,8 @@ async function refreshStatus(current: number, silent = false) {
   if (!silent) loadingStatus.value = true
   try {
     const signal = AbortSignal.timeout(15000)
-    const [value] = await Promise.all([
-      getLatestValidation(props.problemId, signal),
-      checkInvalidation(current, signal),
-    ])
+    checkInvalidation(signal)
+    const value = await getLatestValidation(props.problemId, signal)
     if (current !== sequence) return
     latest.value = value
     stale.value = false
@@ -155,10 +171,11 @@ async function refreshStatus(current: number, silent = false) {
     if (roundId) {
       await loadCases(roundId, signal, current)
       if (current !== sequence) return
-      if (value.status === 'RUNNING') schedulePoll(current)
     } else {
       cases.value = []
+      casesLoaded.value = true
     }
+    if (current === sequence && value.status === 'RUNNING') schedulePoll(current)
     if (current === sequence && silent && message.value.startsWith('校验已发起'))
       message.value = '校验已发起，状态已更新。'
   } catch (error) {
@@ -168,6 +185,7 @@ async function refreshStatus(current: number, silent = false) {
       message.value = `登录已失效，校验状态未更新，请重新登录后返回本页。${requestSuffix(error)}`
     } else {
       message.value = `校验状态读取失败，请稍后重试。${requestSuffix(error)}`
+      if (latest.value?.status === 'RUNNING') schedulePoll(current)
     }
   } finally {
     if (current === sequence) loadingStatus.value = false
@@ -186,26 +204,48 @@ async function start() {
     const headers = await csrfHeader()
     if (current !== sequence || revision !== props.revision) return
     sent = true
-    const round = await startValidation(
-      props.problemId,
-      {
-        language,
-        environmentId: props.environmentId,
-        expectedRevision: revision,
-      },
-      headers,
-    )
+    let round: Awaited<ReturnType<typeof startValidation>>
+    try {
+      round = await startValidation(
+        props.problemId,
+        {
+          language,
+          environmentId: props.environmentId,
+          expectedRevision: revision,
+        },
+        headers,
+      )
+    } catch (error) {
+      if (current === sequence && writeFailure(error).kind === 'unknown') {
+        message.value = `校验结果待确认：本次请求可能未生效，正在读取最新状态。${requestSuffix(error)}`
+        void refreshStatus(current, true)
+      }
+      throw error
+    }
     if (current !== sequence || revision !== props.revision) return
     if (
       !round ||
       typeof round.roundId !== 'string' ||
       round.draftRevision !== revision ||
-      round.language !== language ||
-      round.environmentId !== props.environmentId ||
-      !['RUNNING', 'PASSED', 'FAILED', 'INVALIDATED'].includes(round.status)
+      typeof round.contentDigest !== 'string' ||
+      !roundStatuses.includes(round.status)
     )
       throw new Error('校验响应格式异常')
-    latest.value = round
+    // 只使用 D4 声明的四个返回字段，其余由 GET latest 填充。
+    latest.value = {
+      status: round.status,
+      roundId: round.roundId,
+      draftRevision: round.draftRevision,
+      contentDigest: round.contentDigest,
+      language: null,
+      environmentId: null,
+      startedAt: null,
+      finishedAt: null,
+      resultSummary: null,
+      failureReason: null,
+    }
+    cases.value = []
+    casesLoaded.value = false
     stale.value = false
     message.value = '校验已发起，正在读取最新状态。'
     await refreshStatus(current, true)
@@ -236,9 +276,13 @@ async function start() {
       if (error.code === 40000) {
         message.value = `${error.message || '当前草稿不满足校验条件，请补齐后重试。'}${suffix}`
       } else if (error.code === 40300) {
+        blocked.value = true
         message.value = `当前账号没有管理员权限，已停止校验。${suffix}`
       } else if (error.code === 40400) {
+        blocked.value = true
         message.value = `题目已不存在或不可编辑，已停止校验。${suffix}`
+      } else if (error.code === 41300 || error.code === 40001 || error.message) {
+        message.value = `${error.message}${suffix}`
       } else {
         message.value = `服务器拒绝了本次校验，请稍后重试。${suffix}`
       }
@@ -249,7 +293,7 @@ async function start() {
       void refreshStatus(current, true)
     }
   } finally {
-    if (current === sequence) starting.value = false
+    starting.value = false
   }
 }
 
@@ -258,15 +302,21 @@ watch(
   () => {
     sequence++
     stopPolling()
+    starting.value = false
     latest.value = null
     cases.value = []
+    casesLoaded.value = false
     stale.value = false
+    blocked.value = false
     message.value = ''
     void refreshStatus(sequence)
   },
   { immediate: true },
 )
-onBeforeUnmount(stopPolling)
+onBeforeUnmount(() => {
+  sequence++
+  stopPolling()
+})
 </script>
 
 <template>
@@ -276,7 +326,7 @@ onBeforeUnmount(stopPolling)
   >
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 id="validation-heading" class="text-base font-semibold">发布校验状态</h2>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2" role="status" aria-live="polite">
         <component :is="statusIcon" class="size-4" aria-hidden="true" />
         <Badge
           :variant="
@@ -343,7 +393,8 @@ onBeforeUnmount(stopPolling)
       aria-labelledby="validation-cases-heading"
     >
       <h3 id="validation-cases-heading" class="text-sm font-semibold">逐测试点结果</h3>
-      <p v-if="!cases.length" class="text-muted-foreground text-sm">暂无测试点结果。</p>
+      <p v-if="!casesLoaded" class="text-muted-foreground text-sm">测试点结果尚未读取。</p>
+      <p v-else-if="!cases.length" class="text-muted-foreground text-sm">暂无测试点结果。</p>
       <Table v-else>
         <TableHeader>
           <TableRow>

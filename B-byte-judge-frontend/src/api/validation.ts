@@ -3,6 +3,7 @@ import type {
   ValidationCaseResult,
   ValidationRoundDetail,
   ValidationStartRequest,
+  ValidationStartResult,
   ValidationStatusDetail,
 } from '@/types/api'
 
@@ -10,8 +11,8 @@ export function startValidation(
   id: string,
   input: ValidationStartRequest,
   headers: Record<string, string>,
-): Promise<ValidationRoundDetail> {
-  return request<ValidationRoundDetail>(`/admin/problems/${id}/validation`, {
+): Promise<ValidationStartResult> {
+  return request<ValidationStartResult>(`/admin/problems/${id}/validation`, {
     method: 'POST',
     body: input,
     headers,

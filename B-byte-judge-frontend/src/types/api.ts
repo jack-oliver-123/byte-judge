@@ -93,6 +93,14 @@ export interface ValidationRoundDetail extends ValidationStatusDetail {
   environmentId: string
 }
 
+// D4 只声明 POST 返回 roundId、draftRevision、contentDigest 与状态。
+export interface ValidationStartResult {
+  roundId: string
+  draftRevision: number
+  contentDigest: string
+  status: ValidationRoundStatus
+}
+
 export interface ValidationCaseResult {
   caseNo: number
   kind: ValidationArtifactKind
