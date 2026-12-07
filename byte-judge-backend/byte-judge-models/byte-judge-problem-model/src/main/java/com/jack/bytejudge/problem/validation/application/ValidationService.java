@@ -46,6 +46,9 @@ import java.util.Optional;
  * trusts only the database-frozen snapshot and never executor-supplied version information.
  */
 public final class ValidationService {
+    /** Fixed marker for an executor that could not be dispatched; no stack trace or endpoint leaks. */
+    private static final String EXECUTOR_UNAVAILABLE = "EXECUTOR_UNAVAILABLE";
+
     private final ProblemDraftRepository drafts;
     private final ArtifactManifestRepository manifests;
     private final ValidationRoundRepository rounds;
@@ -114,11 +117,38 @@ public final class ValidationService {
                     detail.draft().content(), artifacts);
         });
 
-        executor.dispatch(new ValidationExecution(frozen.roundId(), command.problemId(),
-                frozen.draftId(), frozen.revision(), frozen.digest(), language.name(),
-                environmentId, frozen.content(), frozen.artifacts()));
+        ValidationStatus status = ValidationStatus.RUNNING;
+        try {
+            executor.dispatch(new ValidationExecution(frozen.roundId(), command.problemId(),
+                    frozen.draftId(), frozen.revision(), frozen.digest(), language.name(),
+                    environmentId, frozen.content(), frozen.artifacts()));
+        } catch (RuntimeException dispatchFailure) {
+            // The round is already committed as RUNNING. Without a terminal write-back it would
+            // never finish (spec 004 acceptance 4); finish it here. No exception escapes to HTTP.
+            status = failDispatch(command, frozen.roundId());
+        }
         return new StartedValidation(frozen.roundId(), frozen.revision(), frozen.digest(),
-                language.name(), environmentId, ValidationStatus.RUNNING);
+                language.name(), environmentId, status);
+    }
+
+    /** Marks a committed RUNNING round FAILED after a dispatch error, in a fresh transaction. */
+    private ValidationStatus failDispatch(StartValidationCommand command, long roundId) {
+        return unitOfWork.execute(() -> {
+            // finishRound only updates rows still RUNNING: if the executor wrote back before
+            // throwing, its terminal result stands and must not be overwritten or re-audited.
+            boolean finished = rounds.finishRound(roundId, ValidationStatus.FAILED,
+                    "EXECUTION_FAILED", EXECUTOR_UNAVAILABLE, clock.instant(),
+                    command.actor().userId());
+            if (finished) {
+                audit.record(ProblemAuditEntry.validationFailed(command.actor().userId(),
+                        command.actor().account(), EXECUTOR_UNAVAILABLE, command.problemId(),
+                        command.requestId()));
+                return ValidationStatus.FAILED;
+            }
+            return rounds.findRound(command.problemId(), roundId)
+                    .map(ValidationRound::status)
+                    .orElse(ValidationStatus.FAILED);
+        });
     }
 
     public void writeResult(WriteValidationResultCommand command) {

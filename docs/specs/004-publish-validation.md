@@ -161,6 +161,8 @@ Java 侧为注解式 MyBatis（无 mapper XML）：`ProblemDraftMapper.updateCon
 | GET | `/admin/problems/{id}/validation/invalidation` | 查询当前草稿是否已失效及最近一次失效原因/时间；供 UI 显示「修改后旧验证已失效」。 |
 | PUT | `/admin/problems/{id}/validation/rounds/{roundId}/result` | **内部/测试接口**：执行器回写逐测试点结果与终态；生产环境不对外暴露（由后续执行链路内部调用）。 |
 
+- `roundId` 是雪花 long，JSON 响应用十进制字符串表示（与题目 id 一致），避免 JavaScript 超过 `Number.MAX_SAFE_INTEGER` 后丢精度；路径变量仍按 long 解析，字符串只是传输层表示。
+- 执行器派发异常属于校验失败结论，不是请求错误：服务侧把已落库的 `RUNNING` 轮次写为 `FAILED` 并记 `VALIDATION_FAIL`/SUCCESS，POST 仍返回成功响应，data 中状态为 `FAILED`；不向 HTTP 层抛 500，也不把异常堆栈或内部地址写进失败原因。
 - 路由归属：以上接口均落在题目服务既有 `/api/v1/admin/problems/**` 前缀，网关无需新增路由。
 - 权限：管理员角色 + 用户服务实时核验；直连题目服务同样鉴权；测试点结果、校验程序与验证记录不得出现在任何 C 端响应。
 - 错误码沿用既有编号规则（见 `common-core/.../ApiError.java` 与规格 002 D5）：
