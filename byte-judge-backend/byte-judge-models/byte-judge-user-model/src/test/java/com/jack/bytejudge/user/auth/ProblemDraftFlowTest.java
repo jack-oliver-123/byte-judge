@@ -24,12 +24,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * JVM from its executable JAR with its own schema and account; no problem classes are linked here.
  */
 class ProblemDraftFlowTest {
-    private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static AuthenticationFlowTest.AuthenticationSystem system;
+    private static final JsonMapper JSON = AuthenticationFlowSupport.JSON;
+    private static AuthenticationFlowSupport.AuthenticationSystem system;
 
     @BeforeAll
     static void startSystem() throws Exception {
-        system = new AuthenticationFlowTest.AuthenticationSystem(Map.of(), 1, true);
+        system = new AuthenticationFlowSupport.AuthenticationSystem(Map.of(), 1, true);
         system.start();
     }
 
@@ -802,7 +802,7 @@ class ProblemDraftFlowTest {
         }
     }
 
-    private record AdminSession(AuthenticationFlowTest.AuthenticationSystem.Browser browser,
+    private record AdminSession(AuthenticationFlowSupport.AuthenticationSystem.Browser browser,
                                 String headerName, String token) { }
 
     private static AdminSession administrator() throws Exception {
