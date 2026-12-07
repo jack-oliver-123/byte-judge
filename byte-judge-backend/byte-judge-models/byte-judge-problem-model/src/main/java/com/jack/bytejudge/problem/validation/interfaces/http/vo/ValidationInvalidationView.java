@@ -4,11 +4,13 @@ import com.jack.bytejudge.problem.validation.application.result.ValidationInvali
 
 import java.time.Instant;
 
-public record ValidationInvalidationView(boolean invalidated, Long roundId, String reason,
+/** Identifiers are decimal strings so JavaScript clients never lose precision. */
+public record ValidationInvalidationView(boolean invalidated, String roundId, String reason,
                                          Instant occurredAt) {
 
     public static ValidationInvalidationView of(ValidationInvalidation invalidation) {
-        return new ValidationInvalidationView(invalidation.invalidated(), invalidation.roundId(),
+        return new ValidationInvalidationView(invalidation.invalidated(),
+                invalidation.roundId() == null ? null : Long.toString(invalidation.roundId()),
                 invalidation.reason(), invalidation.occurredAt());
     }
 }
