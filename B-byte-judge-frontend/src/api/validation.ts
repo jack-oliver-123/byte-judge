@@ -1,6 +1,8 @@
 import { request } from '@/api/http'
 import type {
+  ValidationCaseListView,
   ValidationCaseResult,
+  ValidationInvalidationView,
   ValidationRoundDetail,
   ValidationStartRequest,
   ValidationStartResult,
@@ -28,7 +30,7 @@ export function getLatestValidation(
 
 export function getValidationRound(
   id: string,
-  roundId: string,
+  roundId: string | number,
   signal?: AbortSignal,
 ): Promise<ValidationRoundDetail> {
   return request<ValidationRoundDetail>(
@@ -37,18 +39,23 @@ export function getValidationRound(
   )
 }
 
-export function getValidationCases(
+export async function getValidationCases(
   id: string,
-  roundId: string,
+  roundId: string | number,
   signal?: AbortSignal,
 ): Promise<ValidationCaseResult[]> {
-  return request<ValidationCaseResult[]>(
+  const view = await request<ValidationCaseListView>(
     `/admin/problems/${id}/validation/rounds/${encodeURIComponent(roundId)}/cases`,
     { signal },
   )
+  return view.cases
 }
 
-// D4 未冻结该响应的字段名，不定义专用类型、不解析 data，只确认接口可达。
-export function getValidationInvalidation(id: string, signal?: AbortSignal): Promise<unknown> {
-  return request<unknown>(`/admin/problems/${id}/validation/invalidation`, { signal })
+export function getValidationInvalidation(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ValidationInvalidationView> {
+  return request<ValidationInvalidationView>(`/admin/problems/${id}/validation/invalidation`, {
+    signal,
+  })
 }

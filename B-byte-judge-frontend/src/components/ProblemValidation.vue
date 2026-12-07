@@ -80,6 +80,7 @@ const loadingStatus = ref(false)
 const starting = ref(false)
 const stale = ref(false)
 const blocked = ref(false)
+const invalidated = ref(false)
 const message = ref('')
 let sequence = 0
 let pollTimer: number | undefined
@@ -97,7 +98,9 @@ const canStart = computed(
     !blocked.value &&
     !!props.environmentId,
 )
-const isInvalidated = computed(() => status.value === 'INVALIDATED')
+const isInvalidated = computed(
+  () => invalidated.value || status.value === 'INVALIDATED',
+)
 
 function formatTime(value: string | null): string {
   if (!value) return '—'
@@ -131,7 +134,7 @@ function requestSuffix(error: unknown): string {
   return error instanceof ApiError && error.requestId ? ` 请求编号：${error.requestId}` : ''
 }
 
-async function loadCases(roundId: string, signal: AbortSignal, current: number) {
+async function loadCases(roundId: string | number, signal: AbortSignal, current: number) {
   casesLoaded.value = false
   try {
     const value = await getValidationCases(props.problemId, roundId, signal)
@@ -152,9 +155,14 @@ async function loadCases(roundId: string, signal: AbortSignal, current: number) 
   }
 }
 
-// invalidation 端点失败不影响 latest 状态展示。
-function checkInvalidation(signal: AbortSignal) {
-  void getValidationInvalidation(props.problemId, signal).catch(() => {})
+// invalidation 端点失败不影响 latest 状态展示，此时以 latest.status 为准。
+async function checkInvalidation(signal: AbortSignal, current: number) {
+  try {
+    const value = await getValidationInvalidation(props.problemId, signal)
+    if (current === sequence) invalidated.value = value.invalidated
+  } catch {
+    if (current === sequence) invalidated.value = false
+  }
 }
 
 async function refreshStatus(current: number, silent = false) {
@@ -162,7 +170,7 @@ async function refreshStatus(current: number, silent = false) {
   if (!silent) loadingStatus.value = true
   try {
     const signal = AbortSignal.timeout(15000)
-    checkInvalidation(signal)
+    void checkInvalidation(signal, current)
     const value = await getLatestValidation(props.problemId, signal)
     if (current !== sequence) return
     latest.value = value
@@ -225,7 +233,7 @@ async function start() {
     if (current !== sequence || revision !== props.revision) return
     if (
       !round ||
-      typeof round.roundId !== 'string' ||
+      (typeof round.roundId !== 'string' && typeof round.roundId !== 'number') ||
       round.draftRevision !== revision ||
       typeof round.contentDigest !== 'string' ||
       !roundStatuses.includes(round.status)
@@ -308,6 +316,7 @@ watch(
     casesLoaded.value = false
     stale.value = false
     blocked.value = false
+    invalidated.value = false
     message.value = ''
     void refreshStatus(sequence)
   },

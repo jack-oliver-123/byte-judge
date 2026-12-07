@@ -71,9 +71,14 @@ export interface ValidationStartRequest {
   expectedRevision: number
 }
 
+// 后端 roundId 为 Long，经 JSON 序列化为 number；历史数据也可能以字符串返回。
+export type ValidationRoundId = string | number
+
 export interface ValidationStatusDetail {
   status: ValidationStatus
-  roundId: string | null
+  roundId: ValidationRoundId | null
+  problemId?: number
+  roundNo?: number | null
   draftRevision: number | null
   contentDigest: string | null
   language: ValidationLanguage | null
@@ -86,19 +91,19 @@ export interface ValidationStatusDetail {
 
 export interface ValidationRoundDetail extends ValidationStatusDetail {
   status: ValidationRoundStatus
-  roundId: string
+  roundId: ValidationRoundId
   draftRevision: number
   contentDigest: string
   language: ValidationLanguage
   environmentId: string
 }
 
-// D4 只声明 POST 返回 roundId、draftRevision、contentDigest 与状态。
-export interface ValidationStartResult {
-  roundId: string
+// 后端 POST 返回完整 latest 视图，而不只是 D4 声明的四个字段。
+export type ValidationStartResult = ValidationStatusDetail & {
+  status: ValidationRoundStatus
+  roundId: ValidationRoundId
   draftRevision: number
   contentDigest: string
-  status: ValidationRoundStatus
 }
 
 export interface ValidationCaseResult {
@@ -110,4 +115,15 @@ export interface ValidationCaseResult {
   verdict: ValidationVerdict | null
   evidenceSummary: string | null
   failureReason: string | null
+}
+
+export interface ValidationCaseListView {
+  cases: ValidationCaseResult[]
+}
+
+export interface ValidationInvalidationView {
+  invalidated: boolean
+  roundId: ValidationRoundId | null
+  reason: string | null
+  occurredAt: string | null
 }
