@@ -18,6 +18,9 @@ import com.jack.bytejudge.problem.artifact.domain.ArtifactSlotOccupiedException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactStorageException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactTooLargeException;
 import com.jack.bytejudge.problem.artifact.domain.InvalidArtifactException;
+import com.jack.bytejudge.problem.validation.domain.ValidationRoundNotFoundException;
+import com.jack.bytejudge.problem.validation.domain.ValidationVersionConflictException;
+import com.jack.bytejudge.problem.validation.interfaces.http.vo.ValidationConflictView;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
@@ -85,6 +88,22 @@ public final class ProblemErrorAdvice extends CommonErrorAdvice {
     ResponseEntity<ApiResponse<Void>> storageUnavailable(HttpServletRequest request,
                                                          DataAccessException failure) {
         return respond(ApiError.SYSTEM_UNAVAILABLE, request, failure);
+    }
+
+    @ExceptionHandler(ValidationRoundNotFoundException.class)
+    ResponseEntity<ApiResponse<Void>> missingValidationRound(HttpServletRequest request,
+                                                              ValidationRoundNotFoundException failure) {
+        return respond(ApiError.NOT_FOUND, request, failure);
+    }
+
+    @ExceptionHandler(ValidationVersionConflictException.class)
+    ResponseEntity<ApiResponse<ValidationConflictView>> validationConflict(
+            HttpServletRequest request, ValidationVersionConflictException failure) {
+        return ResponseEntity.status(ApiError.VERSION_CONFLICT.status())
+                .body(ApiResponse.failure(ApiError.VERSION_CONFLICT,
+                        new ValidationConflictView(failure.currentRevision(),
+                                failure.currentContentDigest()),
+                        RequestLogFilter.requestId(request)));
     }
 
     /** Both subclasses are more specific than InvalidArtifactException; Spring picks these first. */
