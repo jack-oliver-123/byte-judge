@@ -25,7 +25,9 @@ import com.jack.bytejudge.problem.validation.application.port.ValidationRoundRep
 import com.jack.bytejudge.problem.validation.application.port.ValidationRoundRepository.NewValidationCaseResult;
 import com.jack.bytejudge.problem.validation.application.port.ValidationRoundRepository.NewValidationRound;
 import com.jack.bytejudge.problem.validation.application.port.ValidationUnitOfWork;
+import com.jack.bytejudge.problem.validation.domain.InvalidValidationResultException;
 import com.jack.bytejudge.problem.validation.domain.ValidationVersionConflictException;
+import com.jack.bytejudge.problem.validation.domain.model.ValidationCaseResult;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationContentDigest;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationRound;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationStatus;
@@ -209,6 +211,34 @@ class ValidationServiceTest {
     }
 
     @Test
+    void incompleteOrUnknownCaseVerdictsAreRejectedWithoutChangingTheRound() {
+        long first = start().roundId();
+        var missing = verdicts(ValidationVerdict.AC).subList(0, 3);
+        assertThatThrownBy(() -> writeResult(first, "JAVA_21", ENV, null, missing))
+                .isInstanceOf(InvalidValidationResultException.class);
+        assertThat(rounds.find(first).orElseThrow().status()).isEqualTo(ValidationStatus.RUNNING);
+        assertThat(rounds.verdicts).isEmpty();
+
+        var duplicate = new ArrayList<>(verdicts(ValidationVerdict.AC));
+        duplicate.set(3, duplicate.get(2));
+        assertThatThrownBy(() -> writeResult(first, "JAVA_21", ENV, null, duplicate))
+                .isInstanceOf(InvalidValidationResultException.class);
+        assertThat(rounds.find(first).orElseThrow().status()).isEqualTo(ValidationStatus.RUNNING);
+
+        var unknown = new ArrayList<>(verdicts(ValidationVerdict.AC));
+        unknown.set(3, new CaseVerdict(99, ValidationVerdict.AC, null, null));
+        assertThatThrownBy(() -> writeResult(first, "JAVA_21", ENV, null, unknown))
+                .isInstanceOf(InvalidValidationResultException.class);
+        assertThat(rounds.find(first).orElseThrow().status()).isEqualTo(ValidationStatus.RUNNING);
+
+        var nullVerdict = new ArrayList<>(verdicts(ValidationVerdict.AC));
+        nullVerdict.set(3, new CaseVerdict(4, null, null, null));
+        assertThatThrownBy(() -> writeResult(first, "JAVA_21", ENV, null, nullVerdict))
+                .isInstanceOf(InvalidValidationResultException.class);
+        assertThat(rounds.find(first).orElseThrow().status()).isEqualTo(ValidationStatus.RUNNING);
+    }
+
+    @Test
     void unverifiedHasNoRound() {
         assertThat(service.latest(11L).status()).isEqualTo("UNVERIFIED");
         assertThat(service.latest(11L).roundId()).isNull();
@@ -333,6 +363,7 @@ class ValidationServiceTest {
         private final List<ValidationRound> rounds = new ArrayList<>();
         private final List<NewValidationCaseResult> cases = new ArrayList<>();
         private final List<CaseVerdict> verdicts = new ArrayList<>();
+        private final Map<Long, List<ValidationCaseResult>> frozenCases = new HashMap<>();
         private final Map<String, Integer> nextNumbers = new HashMap<>();
         private final Map<Long, List<ValidationRound>> byRoundId = new HashMap<>();
 
@@ -358,6 +389,9 @@ class ValidationServiceTest {
         @Override
         public void insertCaseResults(long roundId, List<NewValidationCaseResult> newCases) {
             cases.addAll(newCases);
+            frozenCases.put(roundId, newCases.stream().map(c -> new ValidationCaseResult(
+                    0, roundId, c.caseNo(), c.kind(), c.caseOrder(), c.displayOrder(),
+                    c.artifactDigest(), null, null, null)).toList());
         }
 
         @Override
@@ -376,8 +410,8 @@ class ValidationServiceTest {
         }
 
         @Override
-        public List<com.jack.bytejudge.problem.validation.domain.model.ValidationCaseResult> findCaseResults(long roundId) {
-            return List.of();
+        public List<ValidationCaseResult> findCaseResults(long roundId) {
+            return frozenCases.getOrDefault(roundId, List.of());
         }
 
         @Override

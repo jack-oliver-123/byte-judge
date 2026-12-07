@@ -23,8 +23,10 @@ import com.jack.bytejudge.problem.validation.application.result.ValidationCaseLi
 import com.jack.bytejudge.problem.validation.application.result.ValidationInvalidation;
 import com.jack.bytejudge.problem.validation.application.result.ValidationLatest;
 import com.jack.bytejudge.problem.validation.application.result.ValidationRoundDetail;
+import com.jack.bytejudge.problem.validation.domain.InvalidValidationResultException;
 import com.jack.bytejudge.problem.validation.domain.ValidationRoundNotFoundException;
 import com.jack.bytejudge.problem.validation.domain.ValidationVersionConflictException;
+import com.jack.bytejudge.problem.validation.domain.model.ValidationCaseResult;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationContentDigest;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationLanguage;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationRound;
@@ -145,7 +147,7 @@ public final class ValidationService {
                 rejectResult(round, detail, command, now);
                 return null;
             }
-            List<CaseVerdict> verdicts = command.cases() == null ? List.of() : command.cases();
+            List<CaseVerdict> verdicts = requireCompleteVerdicts(round.id(), command.cases());
             boolean allAc = command.executionFailureReason() == null
                     && !verdicts.isEmpty()
                     && verdicts.stream().allMatch(v -> v.verdict() == ValidationVerdict.AC);
@@ -238,6 +240,25 @@ public final class ValidationService {
                     artifact.caseOrder(), artifact.displayOrder(), artifact.contentDigest()));
         }
         return cases;
+    }
+
+    private List<CaseVerdict> requireCompleteVerdicts(long roundId, List<CaseVerdict> submitted) {
+        if (submitted == null || submitted.isEmpty()) {
+            throw new InvalidValidationResultException("Every frozen case needs a verdict.");
+        }
+        List<ValidationCaseResult> frozen = rounds.findCaseResults(roundId);
+        if (frozen.size() != submitted.size()) {
+            throw new InvalidValidationResultException("The verdict count does not match the frozen cases.");
+        }
+        List<Integer> expected = frozen.stream().map(ValidationCaseResult::caseNo).sorted().toList();
+        List<Integer> actual = submitted.stream().map(CaseVerdict::caseNo).sorted().toList();
+        if (!expected.equals(actual)) {
+            throw new InvalidValidationResultException("Verdict case numbers do not match the frozen cases.");
+        }
+        if (submitted.stream().anyMatch(v -> v.verdict() == null)) {
+            throw new InvalidValidationResultException("Every frozen case needs a valid verdict.");
+        }
+        return submitted;
     }
 
     private static String resultReason(String executionFailureReason, List<CaseVerdict> verdicts) {

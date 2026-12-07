@@ -18,6 +18,7 @@ import com.jack.bytejudge.problem.artifact.domain.ArtifactSlotOccupiedException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactStorageException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactTooLargeException;
 import com.jack.bytejudge.problem.artifact.domain.InvalidArtifactException;
+import com.jack.bytejudge.problem.validation.domain.InvalidValidationResultException;
 import com.jack.bytejudge.problem.validation.domain.ValidationRoundNotFoundException;
 import com.jack.bytejudge.problem.validation.domain.ValidationVersionConflictException;
 import com.jack.bytejudge.problem.validation.interfaces.http.vo.ValidationConflictView;
@@ -88,6 +89,12 @@ public final class ProblemErrorAdvice extends CommonErrorAdvice {
     ResponseEntity<ApiResponse<Void>> storageUnavailable(HttpServletRequest request,
                                                          DataAccessException failure) {
         return respond(ApiError.SYSTEM_UNAVAILABLE, request, failure);
+    }
+
+    @ExceptionHandler(InvalidValidationResultException.class)
+    ResponseEntity<ApiResponse<Void>> invalidValidationResult(HttpServletRequest request,
+                                                               InvalidValidationResultException failure) {
+        return respond(ApiError.INVALID_REQUEST, request, failure);
     }
 
     @ExceptionHandler(ValidationRoundNotFoundException.class)
