@@ -1,5 +1,6 @@
 import type { DraftFields } from '@/api/problems'
 import type { ArtifactManifest, ProblemDetail } from '@/types/api'
+import { displayDifficulty, isProblemDifficulty } from '@/lib/problem-options'
 
 export type DraftForm = {
   title: string
@@ -52,12 +53,6 @@ export const fieldLabels: Record<FieldKey, string> = {
   memoryLimitMiB: '内存限制',
 }
 
-export const difficultyLabels: Record<string, string> = {
-  EASY: '简单',
-  MEDIUM: '中等',
-  HARD: '困难',
-}
-
 export function strip(value: string) {
   const points = Array.from(value)
   const whitespace = (point: string) => {
@@ -73,6 +68,18 @@ export function strip(value: string) {
   while (start < end && whitespace(points[start]!)) start++
   while (end > start && whitespace(points[end - 1]!)) end--
   return points.slice(start, end).join('')
+}
+
+export const maxProblemTitleLength = 100
+
+export function validateProblemTitle(value: string) {
+  const title = strip(value)
+  const issue = !title
+    ? 'empty'
+    : Array.from(title).length > maxProblemTitleLength
+      ? 'too-long'
+      : null
+  return { title, issue }
 }
 
 export function formFromFields(value: DraftFields): DraftForm {
@@ -135,10 +142,10 @@ export function fieldsFromForm(form: DraftForm): {
   errors: FieldErrors
 } {
   const found: FieldErrors = {}
-  const title = strip(form.title)
-  if (form.difficulty && !['EASY', 'MEDIUM', 'HARD'].includes(form.difficulty))
+  const { title, issue: titleIssue } = validateProblemTitle(form.title)
+  if (form.difficulty && !isProblemDifficulty(form.difficulty))
     found.difficulty = '请选择有效的难度。'
-  if (!title || Array.from(title).length > 100) found.title = '标题需为 1–100 个 Unicode 字符。'
+  if (titleIssue) found.title = `标题需为 1–${maxProblemTitleLength} 个 Unicode 字符。`
   const tags = form.tags.map(strip)
   if (tags.length > 5 || tags.some((tag) => !tag || Array.from(tag).length > 20))
     found.tags = '最多 5 个标签，每个 1–20 个字符，不可为空。'
@@ -186,49 +193,6 @@ export function fieldsFromForm(form: DraftForm): {
   }
 }
 
-export function validDetail(value: unknown): value is ProblemDetail {
-  const detail = value as Partial<ProblemDetail> | null
-  return (
-    !!detail &&
-    typeof detail === 'object' &&
-    typeof detail.id === 'string' &&
-    typeof detail.draftId === 'string' &&
-    Number.isSafeInteger(detail.problemNo) &&
-    Number.isSafeInteger(detail.revision) &&
-    detail.revision! >= 0 &&
-    typeof detail.title === 'string' &&
-    ['statement', 'inputDescription', 'outputDescription'].every((key) => {
-      const field = detail[key as 'statement']
-      return field === null || field === undefined || typeof field === 'string'
-    }) &&
-    (detail.difficulty === null ||
-      detail.difficulty === undefined ||
-      ['EASY', 'MEDIUM', 'HARD'].includes(detail.difficulty)) &&
-    (detail.tags === null ||
-      detail.tags === undefined ||
-      (Array.isArray(detail.tags) && detail.tags.every((tag) => typeof tag === 'string'))) &&
-    resourceFields.every(
-      (resource) => detail[resource.key] === null || Number.isSafeInteger(detail[resource.key]),
-    ) &&
-    Array.isArray(detail.artifacts) &&
-    detail.artifacts.every((value: unknown) => {
-      const artifact = value as Partial<ArtifactManifest> | null
-      return (
-        !!artifact &&
-        typeof artifact === 'object' &&
-        typeof artifact.artifactId === 'string' &&
-        typeof artifact.kind === 'string' &&
-        typeof artifact.fileName === 'string' &&
-        typeof artifact.contentDigest === 'string' &&
-        Number.isSafeInteger(artifact.caseOrder) &&
-        Number.isSafeInteger(artifact.displayOrder) &&
-        Number.isSafeInteger(artifact.byteSize) &&
-        artifact.byteSize! >= 0
-      )
-    })
-  )
-}
-
 export function describeArtifact(artifact: ArtifactManifest) {
   return `${artifact.kind} · 第 ${artifact.caseOrder} 组 · ${artifact.fileName} · ${artifact.byteSize} 字节 · 展示顺序 ${artifact.displayOrder}`
 }
@@ -238,7 +202,7 @@ export function displayFieldValue(key: FieldKey, value: DraftFields[FieldKey]) {
     return value === null || (value as string[]).length === 0
       ? '（无标签）'
       : (value as string[]).join('、')
-  if (key === 'difficulty') return difficultyLabels[String(value)] ?? '未设置'
+  if (key === 'difficulty') return displayDifficulty(value)
   return value === null || value === '' ? '（空）' : String(value)
 }
 

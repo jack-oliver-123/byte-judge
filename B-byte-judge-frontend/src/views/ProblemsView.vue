@@ -83,16 +83,17 @@ import {
   listProblems,
   type ProblemQuery,
 } from '@/api/problems'
-import { ApiError } from '@/api/http'
-import { csrfHeader } from '@/api/http'
+import { ApiError, csrfHeader } from '@/api/http'
+import { difficultyLabels, displayDifficulty, isProblemDifficulty } from '@/lib/problem-options'
+import { maxProblemTitleLength, validateProblemTitle } from '@/lib/problem-fields'
+import { formatShanghaiDateTime, formatShanghaiTime } from '@/lib/shanghai-time'
 import type { ProblemDetail, ProblemSummary } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
 const initialTitle = typeof route.query.title === 'string' ? route.query.title : ''
-const initialDifficulty = ['EASY', 'MEDIUM', 'HARD'].includes(String(route.query.difficulty))
-  ? String(route.query.difficulty)
-  : ''
+const queryDifficulty = String(route.query.difficulty)
+const initialDifficulty = isProblemDifficulty(queryDifficulty) ? queryDifficulty : ''
 const initialPage = Number(route.query.pageNum)
 const initialSize = Number(route.query.pageSize)
 const filters = reactive({ title: initialTitle, difficulty: initialDifficulty || 'ALL' })
@@ -125,7 +126,6 @@ let detailSequence = 0
 const pageDrafts = computed(() => rows.value.filter((row) => row.status === 'DRAFT').length)
 const pageDeleted = computed(() => rows.value.filter((row) => row.status === 'DELETED').length)
 const filtered = computed(() => Boolean(applied.title || applied.difficulty))
-const difficultyText: Record<string, string> = { EASY: '简单', MEDIUM: '中等', HARD: '困难' }
 const difficultyClass: Record<string, string> = { EASY: 'easy', MEDIUM: 'medium', HARD: 'hard' }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -138,15 +138,7 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 function formatTime(value: string | null): string {
-  if (!value) return '—'
-  return new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(new Date(value))
+  return value ? formatShanghaiDateTime(new Date(value)) : '—'
 }
 
 function artifactCounts(value: ProblemDetail | null) {
@@ -183,12 +175,7 @@ async function load() {
     rows.value = page.items
     total.value = page.total
     loaded.value = true
-    syncedAt.value = new Intl.DateTimeFormat('zh-CN', {
-      timeZone: 'Asia/Shanghai',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).format(new Date())
+    syncedAt.value = formatShanghaiTime(new Date())
   } catch (error) {
     if (sequence !== loadSequence) return
     rows.value = []
@@ -235,12 +222,13 @@ function openCreate() {
 }
 
 async function submitCreate() {
-  const title = newTitle.value.trim()
-  titleError.value = !title
-    ? '请输入题目标题'
-    : Array.from(title).length > 100
-      ? '标题最多 100 个字符'
-      : ''
+  const { title, issue } = validateProblemTitle(newTitle.value)
+  titleError.value =
+    issue === 'empty'
+      ? '请输入题目标题'
+      : issue === 'too-long'
+        ? `标题最多 ${maxProblemTitleLength} 个字符`
+        : ''
   if (titleError.value || creating.value) return
   creating.value = true
   try {
@@ -263,6 +251,7 @@ async function openDetail(row: ProblemSummary) {
   detail.value = null
   try {
     const result = await getProblem(row.id)
+    if (result.id !== row.id) throw new Error('题目详情加载失败，请稍后重试。')
     if (sequence === detailSequence) detail.value = result
   } catch (error) {
     if (sequence === detailSequence)
@@ -353,16 +342,17 @@ onMounted(load)
                 aria-label="搜索题目标题"
               />
             </div>
-            <Select v-model="filters.difficulty"
-              ><SelectTrigger class="difficulty-select" aria-label="题目难度"
-                ><SelectValue placeholder="全部难度" /></SelectTrigger
-              ><SelectContent
-                ><SelectItem value="ALL">全部难度</SelectItem
-                ><SelectItem value="EASY">简单</SelectItem
-                ><SelectItem value="MEDIUM">中等</SelectItem
-                ><SelectItem value="HARD">困难</SelectItem></SelectContent
-              ></Select
-            >
+            <Select v-model="filters.difficulty">
+              <SelectTrigger class="difficulty-select" aria-label="题目难度">
+                <SelectValue placeholder="全部难度" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">全部难度</SelectItem>
+                <SelectItem v-for="(label, value) in difficultyLabels" :key="value" :value="value">
+                  {{ label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
             <Button type="submit" variant="outline" class="query-button" :disabled="loading"
               ><Search />查询</Button
             >
@@ -430,7 +420,7 @@ onMounted(load)
                           'difficulty',
                           row.difficulty ? difficultyClass[row.difficulty] : 'unset',
                         ]"
-                        >{{ row.difficulty ? difficultyText[row.difficulty] : '未设置' }}</Badge
+                        >{{ displayDifficulty(row.difficulty) }}</Badge
                       ></TableCell
                     >
                     <TableCell
@@ -614,7 +604,7 @@ onMounted(load)
             <dl class="detail-meta">
               <div>
                 <dt>难度</dt>
-                <dd>{{ detail.difficulty ? difficultyText[detail.difficulty] : '未设置' }}</dd>
+                <dd>{{ displayDifficulty(detail.difficulty) }}</dd>
               </div>
               <div>
                 <dt>启用语言</dt>
