@@ -12,6 +12,7 @@ import com.jack.bytejudge.problem.artifact.infrastructure.persistence.SpringArti
 import com.jack.bytejudge.problem.artifact.infrastructure.persistence.mapper.ProblemArtifactMapper;
 import com.jack.bytejudge.problem.artifact.infrastructure.persistence.repository.MybatisArtifactManifestRepository;
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
+import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -38,8 +39,10 @@ public class ArtifactConfiguration {
     ArtifactRegistrationService artifactRegistrationService(ArtifactStore store,
                                                             ArtifactManifestRepository manifests,
                                                             DraftArtifactSeam drafts, ProblemAudit audit,
-                                                            ArtifactUnitOfWork unitOfWork) {
-        return new ArtifactRegistrationService(store, manifests, drafts, audit, unitOfWork);
+                                                            ArtifactUnitOfWork unitOfWork,
+                                                            DraftValidationInvalidator invalidator) {
+        return new ArtifactRegistrationService(store, manifests, drafts, audit, unitOfWork,
+                invalidator);
     }
 
     @Bean
@@ -47,8 +50,10 @@ public class ArtifactConfiguration {
                                                           ArtifactManifestRepository manifests,
                                                           DraftArtifactSeam drafts,
                                                           ProblemAudit audit,
-                                                          ArtifactUnitOfWork unitOfWork) {
-        return new ArtifactMaintenanceService(store, manifests, drafts, audit, unitOfWork);
+                                                          ArtifactUnitOfWork unitOfWork,
+                                                          DraftValidationInvalidator invalidator) {
+        return new ArtifactMaintenanceService(store, manifests, drafts, audit, unitOfWork,
+                invalidator);
     }
 
     @Bean

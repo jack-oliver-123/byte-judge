@@ -26,6 +26,9 @@ public interface ArtifactManifestRepository {
 
     List<ArtifactManifest> findLiveByProblemId(long problemId);
 
+    /** Draft-scoped live manifest list; the caller has already locked the draft row. */
+    List<ArtifactManifest> findLiveByDraftId(long draftId);
+
     /**
      * Reads one live manifest inside the draft's scope, so an identifier from another draft can
      * never be reached.

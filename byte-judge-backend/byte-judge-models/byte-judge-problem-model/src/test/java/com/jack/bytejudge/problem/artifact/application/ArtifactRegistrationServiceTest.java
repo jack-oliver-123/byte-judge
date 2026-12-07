@@ -17,6 +17,7 @@ import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEntry;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEvent;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditOutcome;
+import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -39,8 +40,9 @@ class ArtifactRegistrationServiceTest {
     private final FakeManifests manifests = new FakeManifests(events);
     private final FakeSeam drafts = new FakeSeam(events);
     private final RecordingAudit audit = new RecordingAudit(events);
+    private final RecordingInvalidator invalidator = new RecordingInvalidator(events);
     private final ArtifactRegistrationService service = new ArtifactRegistrationService(store,
-            manifests, drafts, audit, unitOfWork);
+            manifests, drafts, audit, unitOfWork, invalidator);
 
     @Test
     void storageRunsOutsideTheTransactionAndTheWriteOrderIsManifestRevisionAudit() {
@@ -48,7 +50,8 @@ class ArtifactRegistrationServiceTest {
                 1, 0, ArtifactRules.MAX_BYTES, "cases/input.txt"));
 
         assertThat(store.seenInTransaction).isFalse();
-        assertThat(events).containsExactly("store", "lock", "insert", "advance", "audit");
+        assertThat(events).containsExactly("store", "lock", "insert", "advance", "invalidate",
+                "audit");
         assertThat(registration.artifactId()).isEqualTo(42L);
         assertThat(registration.contentDigest()).isEqualTo(DIGEST);
         assertThat(registration.fileName()).isEqualTo("input.txt");
@@ -264,6 +267,11 @@ class ArtifactRegistrationServiceTest {
         }
 
         @Override
+        public List<ArtifactManifest> findLiveByDraftId(long draftId) {
+            return List.of();
+        }
+
+        @Override
         public boolean updateContent(long draftId, long artifactId, String contentDigest,
                                      long byteSize, String fileName) {
             throw new UnsupportedOperationException();
@@ -317,6 +325,20 @@ class ArtifactRegistrationServiceTest {
         public void record(ProblemAuditEntry entry) {
             events.add("audit");
             entries.add(entry);
+        }
+    }
+
+    private static final class RecordingInvalidator implements DraftValidationInvalidator {
+        private final List<String> events;
+
+        private RecordingInvalidator(List<String> events) {
+            this.events = events;
+        }
+
+        @Override
+        public void invalidateDraft(long problemId, long draftId, long operatorId,
+                                    String operatorAccount, String requestId, String reason) {
+            events.add("invalidate");
         }
     }
 }

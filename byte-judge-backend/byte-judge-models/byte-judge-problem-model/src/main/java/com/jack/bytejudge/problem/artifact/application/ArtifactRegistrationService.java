@@ -16,6 +16,7 @@ import com.jack.bytejudge.problem.artifact.domain.model.ProblemArtifact;
 import com.jack.bytejudge.problem.artifact.domain.repository.ArtifactManifestRepository;
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEntry;
+import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
 
 /**
  * Registers one test-data manifest.
@@ -32,15 +33,18 @@ public final class ArtifactRegistrationService {
     private final DraftArtifactSeam drafts;
     private final ProblemAudit audit;
     private final ArtifactUnitOfWork unitOfWork;
+    private final DraftValidationInvalidator invalidator;
 
     public ArtifactRegistrationService(ArtifactStore store, ArtifactManifestRepository manifests,
                                        DraftArtifactSeam drafts, ProblemAudit audit,
-                                       ArtifactUnitOfWork unitOfWork) {
+                                       ArtifactUnitOfWork unitOfWork,
+                                       DraftValidationInvalidator invalidator) {
         this.store = store;
         this.manifests = manifests;
         this.drafts = drafts;
         this.audit = audit;
         this.unitOfWork = unitOfWork;
+        this.invalidator = invalidator;
     }
 
     /**
@@ -91,6 +95,8 @@ public final class ArtifactRegistrationService {
         if (!drafts.advanceRevision(draftId, command.expectedRevision())) {
             throw new DraftArtifactSeam.RevisionConflictException();
         }
+        invalidator.invalidateDraft(command.problemId(), draftId, command.operatorId(),
+                command.operatorAccount(), command.requestId(), "ARTIFACT_UPLOAD");
         audit.record(ProblemAuditEntry.artifactUploaded(command.operatorId(),
                 command.operatorAccount(), command.problemId(), command.requestId()));
         return new ArtifactRegistration(artifactId, stored.contentDigest(), stored.byteSize(),

@@ -65,6 +65,13 @@ public final class MybatisArtifactManifestRepository implements ArtifactManifest
     }
 
     @Override
+    public List<ArtifactManifest> findLiveByDraftId(long draftId) {
+        return mapper.findLiveByDraftId(draftId).stream()
+                .map(MybatisArtifactManifestRepository::toManifest)
+                .toList();
+    }
+
+    @Override
     public Optional<ArtifactManifest> findLiveById(long draftId, long artifactId) {
         return Optional.ofNullable(mapper.findLiveById(draftId, artifactId))
                 .map(MybatisArtifactManifestRepository::toManifest);
