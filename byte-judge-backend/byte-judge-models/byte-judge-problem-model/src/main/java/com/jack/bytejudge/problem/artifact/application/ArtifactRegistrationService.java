@@ -2,8 +2,8 @@ package com.jack.bytejudge.problem.artifact.application;
 
 import com.jack.bytejudge.problem.artifact.application.command.UploadArtifactCommand;
 import com.jack.bytejudge.problem.artifact.application.port.ArtifactStore;
-import com.jack.bytejudge.problem.artifact.application.port.ArtifactUnitOfWork;
 import com.jack.bytejudge.problem.artifact.application.port.DraftArtifactSeam;
+import com.jack.bytejudge.problem.artifact.application.port.RevisionCheckedDraftMutation;
 import com.jack.bytejudge.problem.artifact.application.result.ArtifactRegistration;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactGroupLimitException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactRules;
@@ -16,7 +16,6 @@ import com.jack.bytejudge.problem.artifact.domain.model.ProblemArtifact;
 import com.jack.bytejudge.problem.artifact.domain.repository.ArtifactManifestRepository;
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEntry;
-import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
 
 /**
  * Registers one test-data manifest.
@@ -30,21 +29,15 @@ import com.jack.bytejudge.problem.validation.application.port.DraftValidationInv
 public final class ArtifactRegistrationService {
     private final ArtifactStore store;
     private final ArtifactManifestRepository manifests;
-    private final DraftArtifactSeam drafts;
+    private final RevisionCheckedDraftMutation mutations;
     private final ProblemAudit audit;
-    private final ArtifactUnitOfWork unitOfWork;
-    private final DraftValidationInvalidator invalidator;
 
     public ArtifactRegistrationService(ArtifactStore store, ArtifactManifestRepository manifests,
-                                       DraftArtifactSeam drafts, ProblemAudit audit,
-                                       ArtifactUnitOfWork unitOfWork,
-                                       DraftValidationInvalidator invalidator) {
+                                       RevisionCheckedDraftMutation mutations, ProblemAudit audit) {
         this.store = store;
         this.manifests = manifests;
-        this.drafts = drafts;
+        this.mutations = mutations;
         this.audit = audit;
-        this.unitOfWork = unitOfWork;
-        this.invalidator = invalidator;
     }
 
     /**
@@ -74,12 +67,18 @@ public final class ArtifactRegistrationService {
 
         ArtifactStore.StoredArtifact stored = store.store(command.content());
 
-        return unitOfWork.execute(() -> registerManifest(command, kind, fileName, stored));
+        RevisionCheckedDraftMutation.Command draftWrite = new RevisionCheckedDraftMutation.Command(
+                command.problemId(), command.expectedRevision(), command.operatorId(),
+                command.operatorAccount(), command.requestId(), "ARTIFACT_UPLOAD",
+                () -> ProblemAuditEntry.artifactUploaded(command.operatorId(),
+                        command.operatorAccount(), command.problemId(), command.requestId()));
+        return mutations.execute(draftWrite,
+                draftId -> registerManifest(command, kind, fileName, stored, draftId));
     }
 
     private ArtifactRegistration registerManifest(UploadArtifactCommand command, ArtifactKind kind,
-                                                  String fileName, ArtifactStore.StoredArtifact stored) {
-        long draftId = drafts.lockForArtifact(command.problemId(), command.expectedRevision());
+                                                  String fileName, ArtifactStore.StoredArtifact stored,
+                                                  long draftId) {
         if (manifests.liveSlotExists(draftId, kind, command.caseOrder())) {
             throw new ArtifactSlotOccupiedException();
         }
@@ -92,13 +91,6 @@ public final class ArtifactRegistrationService {
         long artifactId = manifests.insert(new ProblemArtifact(command.problemId(), draftId,
                 stored.contentDigest(), stored.byteSize(), fileName, kind, command.caseOrder(),
                 command.displayOrder()));
-        if (!drafts.advanceRevision(draftId, command.expectedRevision())) {
-            throw new DraftArtifactSeam.RevisionConflictException();
-        }
-        invalidator.invalidateDraft(command.problemId(), draftId, command.operatorId(),
-                command.operatorAccount(), command.requestId(), "ARTIFACT_UPLOAD");
-        audit.record(ProblemAuditEntry.artifactUploaded(command.operatorId(),
-                command.operatorAccount(), command.problemId(), command.requestId()));
         return new ArtifactRegistration(artifactId, stored.contentDigest(), stored.byteSize(),
                 fileName, kind, command.caseOrder(), command.displayOrder());
     }

@@ -4,9 +4,11 @@ import com.baomidou.mybatisplus.core.incrementer.IdentifierGenerator;
 import com.jack.bytejudge.problem.artifact.application.ArtifactCatalog;
 import com.jack.bytejudge.problem.artifact.application.ArtifactMaintenanceService;
 import com.jack.bytejudge.problem.artifact.application.ArtifactRegistrationService;
+import com.jack.bytejudge.problem.artifact.application.DefaultRevisionCheckedDraftMutation;
 import com.jack.bytejudge.problem.artifact.application.port.ArtifactStore;
 import com.jack.bytejudge.problem.artifact.application.port.ArtifactUnitOfWork;
 import com.jack.bytejudge.problem.artifact.application.port.DraftArtifactSeam;
+import com.jack.bytejudge.problem.artifact.application.port.RevisionCheckedDraftMutation;
 import com.jack.bytejudge.problem.artifact.domain.repository.ArtifactManifestRepository;
 import com.jack.bytejudge.problem.artifact.infrastructure.persistence.SpringArtifactUnitOfWork;
 import com.jack.bytejudge.problem.artifact.infrastructure.persistence.mapper.ProblemArtifactMapper;
@@ -36,24 +38,27 @@ public class ArtifactConfiguration {
     }
 
     @Bean
+    RevisionCheckedDraftMutation revisionCheckedDraftMutation(DraftArtifactSeam drafts,
+                                                              ArtifactUnitOfWork unitOfWork,
+                                                              DraftValidationInvalidator invalidator,
+                                                              ProblemAudit audit) {
+        return new DefaultRevisionCheckedDraftMutation(drafts, unitOfWork, invalidator, audit);
+    }
+
+    @Bean
     ArtifactRegistrationService artifactRegistrationService(ArtifactStore store,
                                                             ArtifactManifestRepository manifests,
-                                                            DraftArtifactSeam drafts, ProblemAudit audit,
-                                                            ArtifactUnitOfWork unitOfWork,
-                                                            DraftValidationInvalidator invalidator) {
-        return new ArtifactRegistrationService(store, manifests, drafts, audit, unitOfWork,
-                invalidator);
+                                                            RevisionCheckedDraftMutation mutations,
+                                                            ProblemAudit audit) {
+        return new ArtifactRegistrationService(store, manifests, mutations, audit);
     }
 
     @Bean
     ArtifactMaintenanceService artifactMaintenanceService(ArtifactStore store,
                                                           ArtifactManifestRepository manifests,
-                                                          DraftArtifactSeam drafts,
-                                                          ProblemAudit audit,
-                                                          ArtifactUnitOfWork unitOfWork,
-                                                          DraftValidationInvalidator invalidator) {
-        return new ArtifactMaintenanceService(store, manifests, drafts, audit, unitOfWork,
-                invalidator);
+                                                          RevisionCheckedDraftMutation mutations,
+                                                          ProblemAudit audit) {
+        return new ArtifactMaintenanceService(store, manifests, mutations, audit);
     }
 
     @Bean

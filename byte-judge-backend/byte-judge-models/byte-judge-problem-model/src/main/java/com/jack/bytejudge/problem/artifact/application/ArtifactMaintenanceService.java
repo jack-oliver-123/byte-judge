@@ -4,8 +4,8 @@ import com.jack.bytejudge.problem.artifact.application.command.DeleteArtifactCom
 import com.jack.bytejudge.problem.artifact.application.command.ReorderArtifactsCommand;
 import com.jack.bytejudge.problem.artifact.application.command.ReplaceArtifactCommand;
 import com.jack.bytejudge.problem.artifact.application.port.ArtifactStore;
-import com.jack.bytejudge.problem.artifact.application.port.ArtifactUnitOfWork;
 import com.jack.bytejudge.problem.artifact.application.port.DraftArtifactSeam;
+import com.jack.bytejudge.problem.artifact.application.port.RevisionCheckedDraftMutation;
 import com.jack.bytejudge.problem.artifact.application.result.ArtifactChange;
 import com.jack.bytejudge.problem.artifact.application.result.ArtifactDeletion;
 import com.jack.bytejudge.problem.artifact.application.result.ArtifactReorder;
@@ -19,7 +19,6 @@ import com.jack.bytejudge.problem.artifact.domain.repository.ArtifactManifestRep
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEntry;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEvent;
-import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
 
 import java.util.HashSet;
 import java.util.List;
@@ -37,21 +36,15 @@ import java.util.Set;
 public final class ArtifactMaintenanceService {
     private final ArtifactStore store;
     private final ArtifactManifestRepository manifests;
-    private final DraftArtifactSeam drafts;
+    private final RevisionCheckedDraftMutation mutations;
     private final ProblemAudit audit;
-    private final ArtifactUnitOfWork unitOfWork;
-    private final DraftValidationInvalidator invalidator;
 
     public ArtifactMaintenanceService(ArtifactStore store, ArtifactManifestRepository manifests,
-                                      DraftArtifactSeam drafts, ProblemAudit audit,
-                                      ArtifactUnitOfWork unitOfWork,
-                                      DraftValidationInvalidator invalidator) {
+                                      RevisionCheckedDraftMutation mutations, ProblemAudit audit) {
         this.store = store;
         this.manifests = manifests;
-        this.drafts = drafts;
+        this.mutations = mutations;
         this.audit = audit;
-        this.unitOfWork = unitOfWork;
-        this.invalidator = invalidator;
     }
 
     public ArtifactChange replace(ReplaceArtifactCommand command) {
@@ -79,64 +72,66 @@ public final class ArtifactMaintenanceService {
 
         ArtifactStore.StoredArtifact stored = store.store(command.content());
 
-        return unitOfWork.execute(() -> {
-            long draftId = drafts.lockForArtifact(command.problemId(), command.expectedRevision());
-            ArtifactManifest current = requireLive(draftId, command.artifactId());
-            if (!manifests.updateContent(draftId, current.id(), stored.contentDigest(),
-                    stored.byteSize(), fileName)) {
-                throw new ArtifactNotFoundException();
-            }
-            advance(draftId, command.expectedRevision());
-            invalidate(draftId, command.problemId(), command.operatorId(),
-                    command.operatorAccount(), command.requestId(), "ARTIFACT_REPLACE");
-            audit.record(ProblemAuditEntry.artifactReplaced(command.operatorId(),
-                    command.operatorAccount(), command.problemId(), command.requestId()));
-            return new ArtifactChange(current.id(), stored.contentDigest(), stored.byteSize(),
-                    fileName, current.kind(), current.caseOrder(), current.displayOrder(),
-                    command.expectedRevision() + 1);
-        });
+        return mutations.execute(draftWrite(command.problemId(), command.expectedRevision(),
+                command.operatorId(), command.operatorAccount(), command.requestId(),
+                "ARTIFACT_REPLACE", () -> ProblemAuditEntry.artifactReplaced(command.operatorId(),
+                        command.operatorAccount(), command.problemId(), command.requestId())),
+                draftId -> {
+                    ArtifactManifest current = requireLive(draftId, command.artifactId());
+                    if (!manifests.updateContent(draftId, current.id(), stored.contentDigest(),
+                            stored.byteSize(), fileName)) {
+                        throw new ArtifactNotFoundException();
+                    }
+                    return new ArtifactChange(current.id(), stored.contentDigest(), stored.byteSize(),
+                            fileName, current.kind(), current.caseOrder(), current.displayOrder(),
+                            command.expectedRevision() + 1);
+                });
     }
 
     private ArtifactDeletion deleteOrThrow(DeleteArtifactCommand command) {
         ArtifactRules.validateExpectedRevision(command.expectedRevision());
 
-        return unitOfWork.execute(() -> {
-            long draftId = drafts.lockForArtifact(command.problemId(), command.expectedRevision());
-            ArtifactManifest current = requireLive(draftId, command.artifactId());
-            if (!manifests.deleteLive(draftId, current.id())) {
-                throw new ArtifactNotFoundException();
-            }
-            advance(draftId, command.expectedRevision());
-            invalidate(draftId, command.problemId(), command.operatorId(),
-                    command.operatorAccount(), command.requestId(), "ARTIFACT_DELETE");
-            audit.record(ProblemAuditEntry.artifactDeleted(command.operatorId(),
-                    command.operatorAccount(), command.problemId(), command.requestId()));
-            return new ArtifactDeletion(current.id(), command.expectedRevision() + 1);
-        });
+        return mutations.execute(draftWrite(command.problemId(), command.expectedRevision(),
+                command.operatorId(), command.operatorAccount(), command.requestId(),
+                "ARTIFACT_DELETE", () -> ProblemAuditEntry.artifactDeleted(command.operatorId(),
+                        command.operatorAccount(), command.problemId(), command.requestId())),
+                draftId -> {
+                    ArtifactManifest current = requireLive(draftId, command.artifactId());
+                    if (!manifests.deleteLive(draftId, current.id())) {
+                        throw new ArtifactNotFoundException();
+                    }
+                    return new ArtifactDeletion(current.id(), command.expectedRevision() + 1);
+                });
     }
 
     private ArtifactReorder reorderOrThrow(ReorderArtifactsCommand command) {
         ArtifactRules.validateExpectedRevision(command.expectedRevision());
         List<ReorderArtifactsCommand.Item> items = validatedItems(command.items());
 
-        return unitOfWork.execute(() -> {
-            long draftId = drafts.lockForArtifact(command.problemId(), command.expectedRevision());
-            for (ReorderArtifactsCommand.Item item : items) {
-                long artifactId = parseArtifactId(item.artifactId());
-                requireLive(draftId, artifactId);
-                if (!manifests.updateDisplayOrder(draftId, artifactId, item.displayOrder())) {
-                    throw new ArtifactNotFoundException();
-                }
-            }
-            advance(draftId, command.expectedRevision());
-            invalidate(draftId, command.problemId(), command.operatorId(),
-                    command.operatorAccount(), command.requestId(), "ARTIFACT_ORDER");
-            audit.record(ProblemAuditEntry.artifactReordered(command.operatorId(),
-                    command.operatorAccount(), command.problemId(), command.requestId()));
-            return new ArtifactReorder(
-                    List.copyOf(manifests.findLiveByProblemId(command.problemId())),
-                    command.expectedRevision() + 1);
-        });
+        return mutations.execute(draftWrite(command.problemId(), command.expectedRevision(),
+                command.operatorId(), command.operatorAccount(), command.requestId(),
+                "ARTIFACT_ORDER", () -> ProblemAuditEntry.artifactReordered(command.operatorId(),
+                        command.operatorAccount(), command.problemId(), command.requestId())),
+                new RevisionCheckedDraftMutation.Operation<ArtifactReorder>() {
+                    @Override
+                    public ArtifactReorder apply(long draftId) {
+                        for (ReorderArtifactsCommand.Item item : items) {
+                            long artifactId = parseArtifactId(item.artifactId());
+                            requireLive(draftId, artifactId);
+                            if (!manifests.updateDisplayOrder(draftId, artifactId, item.displayOrder())) {
+                                throw new ArtifactNotFoundException();
+                            }
+                        }
+                        return null;
+                    }
+
+                    @Override
+                    public ArtifactReorder result(ArtifactReorder applied) {
+                        return new ArtifactReorder(
+                                List.copyOf(manifests.findLiveByProblemId(command.problemId())),
+                                command.expectedRevision() + 1);
+                    }
+                });
     }
 
     private ArtifactManifest requireLive(long draftId, long artifactId) {
@@ -144,16 +139,15 @@ public final class ArtifactMaintenanceService {
                 .orElseThrow(ArtifactNotFoundException::new);
     }
 
-    private void advance(long draftId, long expectedRevision) {
-        if (!drafts.advanceRevision(draftId, expectedRevision)) {
-            throw new DraftArtifactSeam.RevisionConflictException();
-        }
-    }
-
-    /** Joins the caller's transaction; only called after a successful revision advance. */
-    private void invalidate(long draftId, long problemId, long operatorId, String operatorAccount,
-                            String requestId, String reason) {
-        invalidator.invalidateDraft(problemId, draftId, operatorId, operatorAccount, requestId, reason);
+    private static RevisionCheckedDraftMutation.Command draftWrite(long problemId,
+                                                                   long expectedRevision,
+                                                                   long operatorId,
+                                                                   String operatorAccount,
+                                                                   String requestId,
+                                                                   String invalidationReason,
+                                                                   java.util.function.Supplier<ProblemAuditEntry> successAudit) {
+        return new RevisionCheckedDraftMutation.Command(problemId, expectedRevision, operatorId,
+                operatorAccount, requestId, invalidationReason, successAudit);
     }
 
     /**

@@ -4,6 +4,7 @@ import com.jack.bytejudge.problem.artifact.application.command.UploadArtifactCom
 import com.jack.bytejudge.problem.artifact.application.port.ArtifactStore;
 import com.jack.bytejudge.problem.artifact.application.port.ArtifactUnitOfWork;
 import com.jack.bytejudge.problem.artifact.application.port.DraftArtifactSeam;
+import com.jack.bytejudge.problem.artifact.application.port.RevisionCheckedDraftMutation;
 import com.jack.bytejudge.problem.artifact.application.result.ArtifactRegistration;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactRules;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactSlotOccupiedException;
@@ -41,8 +42,10 @@ class ArtifactRegistrationServiceTest {
     private final FakeSeam drafts = new FakeSeam(events);
     private final RecordingAudit audit = new RecordingAudit(events);
     private final RecordingInvalidator invalidator = new RecordingInvalidator(events);
+    private final RevisionCheckedDraftMutation mutations = new DefaultRevisionCheckedDraftMutation(
+            drafts, unitOfWork, invalidator, audit);
     private final ArtifactRegistrationService service = new ArtifactRegistrationService(store,
-            manifests, drafts, audit, unitOfWork, invalidator);
+            manifests, mutations, audit);
 
     @Test
     void storageRunsOutsideTheTransactionAndTheWriteOrderIsManifestRevisionAudit() {
@@ -50,8 +53,8 @@ class ArtifactRegistrationServiceTest {
                 1, 0, ArtifactRules.MAX_BYTES, "cases/input.txt"));
 
         assertThat(store.seenInTransaction).isFalse();
-        assertThat(events).containsExactly("store", "lock", "insert", "advance", "invalidate",
-                "audit");
+        assertThat(events).containsExactly("store", "lock", "insert", "advance",
+                "invalidate:ARTIFACT_UPLOAD", "audit");
         assertThat(registration.artifactId()).isEqualTo(42L);
         assertThat(registration.contentDigest()).isEqualTo(DIGEST);
         assertThat(registration.fileName()).isEqualTo("input.txt");
@@ -338,7 +341,7 @@ class ArtifactRegistrationServiceTest {
         @Override
         public void invalidateDraft(long problemId, long draftId, long operatorId,
                                     String operatorAccount, String requestId, String reason) {
-            events.add("invalidate");
+            events.add("invalidate:" + reason);
         }
     }
 }
