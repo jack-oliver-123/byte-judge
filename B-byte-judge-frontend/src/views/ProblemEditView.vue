@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import ProblemConflictPanel from '@/components/ProblemConflictPanel.vue'
 import ProblemArtifacts from '@/components/ProblemArtifacts.vue'
+import ProblemValidation from '@/components/ProblemValidation.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import {
   Select,
@@ -175,6 +176,8 @@ const frozen = computed(
     authLost.value ||
     restore.value !== null,
 )
+// D4 未冻结 environmentId 的具体取值（规格 004 R4），由部署配置注入，不在前端硬编码。
+const validationEnvironmentId = import.meta.env.VITE_VALIDATION_ENVIRONMENT_ID ?? ''
 const uploadDisabled = computed(
   () =>
     !detail.value ||
@@ -690,6 +693,16 @@ function relogin() {
   router.push({ name: 'login', query: { redirect: target, relogin: '1' } })
 }
 
+function onValidationConflict(requestId: string | null) {
+  const suffix = requestId ? ` 请求编号：${requestId}` : ''
+  if (dirty.value) {
+    message.value = `草稿已有新修订，校验请求未生效。请先保存并处理修订冲突后再校验。${suffix}`
+    return
+  }
+  message.value = ''
+  void load()
+}
+
 async function beginPending(
   request: DraftFields,
   previous: ProblemDetail,
@@ -1103,6 +1116,17 @@ onBeforeUnmount(() => {
       :registered-id="registeredArtifactId"
       @upload="registerArtifact"
       @refresh="recheckArtifacts"
+    />
+    <ProblemValidation
+      v-if="detail"
+      v-show="!conflict"
+      :key="detail.id"
+      :problem-id="detail.id"
+      :revision="detail.revision"
+      :disabled="frozen || stopped || authLost"
+      :environment-id="validationEnvironmentId"
+      @login-required="openLoginRequired"
+      @revision-conflict="onValidationConflict"
     />
   </section>
 </template>
