@@ -1,5 +1,6 @@
-import { request } from '@/api/http'
-import type { ArtifactManifest, ProblemDetail, ProblemPage } from '@/types/api'
+import { ApiError, request } from '@/api/http'
+import { isProblemDetail, isUploadReceipt, type ArtifactUploadReceipt } from '@/api/problem-payload'
+import type { ProblemDetail, ProblemPage } from '@/types/api'
 
 export interface ProblemQuery {
   title?: string
@@ -28,7 +29,7 @@ export function listProblems(query: ProblemQuery): Promise<ProblemPage> {
 }
 
 export function getProblem(id: string, signal?: AbortSignal): Promise<ProblemDetail> {
-  return request<ProblemDetail>(`/admin/problems/${id}`, { signal })
+  return request(`/admin/problems/${id}`, { signal }, isProblemDetail)
 }
 
 export type DraftFields = Pick<
@@ -50,11 +51,23 @@ export async function saveProblem(
   expectedRevision: number,
   headers: Record<string, string>,
 ): Promise<ProblemDetail> {
-  return request<ProblemDetail>(`/admin/problems/${id}/draft`, {
-    method: 'PATCH',
-    body: { ...fields, expectedRevision },
-    headers,
-  })
+  return request(
+    `/admin/problems/${id}/draft`,
+    { method: 'PATCH', body: { ...fields, expectedRevision }, headers },
+    isProblemDetail,
+  )
+}
+
+export function draftConflictDetail(error: unknown): ProblemDetail | null {
+  if (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === 40910 &&
+    isProblemDetail(error.data)
+  ) {
+    return error.data
+  }
+  return null
 }
 
 export type ArtifactKind = 'SAMPLE_INPUT' | 'SAMPLE_OUTPUT' | 'HIDDEN_INPUT' | 'HIDDEN_OUTPUT'
@@ -71,19 +84,18 @@ export function uploadArtifact(
   upload: ArtifactUpload,
   expectedRevision: number,
   headers: Record<string, string>,
-): Promise<ArtifactManifest> {
+): Promise<ArtifactUploadReceipt> {
   const body = new FormData()
   body.set('file', upload.file)
   body.set('kind', upload.kind)
   body.set('caseOrder', String(upload.caseOrder))
   body.set('displayOrder', String(upload.displayOrder))
   body.set('expectedRevision', String(expectedRevision))
-  return request<ArtifactManifest>(`/admin/problems/${id}/draft/artifacts`, {
-    method: 'POST',
-    body,
-    headers,
-    signal: AbortSignal.timeout(30000),
-  })
+  return request(
+    `/admin/problems/${id}/draft/artifacts`,
+    { method: 'POST', body, headers, signal: AbortSignal.timeout(30000) },
+    isUploadReceipt,
+  )
 }
 
 export async function createProblem(

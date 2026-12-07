@@ -203,6 +203,8 @@ Java 侧为注解式 MyBatis（无 mapper XML）：`ProblemDraftMapper.updateCon
 
 B 端编辑页通过 `.../validation/latest` 与 `.../validation/invalidation` 展示：当前发布版本（下一片提供）、新草稿修订号、Java 21 校验状态、各测试点状态；修改后把旧校验标记为失效并提示重新校验。本片不在前端实现发布按钮。
 
+B 端无法确认发起结果时只回读最新状态，不自动重发 POST。无法解析的状态或测试点响应按读取失败处理，不显示为未验证或空清单。
+
 ## Testing Decisions
 
 ### 测试边界
