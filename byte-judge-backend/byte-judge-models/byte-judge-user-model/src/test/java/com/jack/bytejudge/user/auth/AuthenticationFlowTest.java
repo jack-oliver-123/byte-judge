@@ -1645,8 +1645,10 @@ class AuthenticationFlowTest {
                 overrides.put("SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE", "3");
                 overrides.put("SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT", "5000");
                 overrides.put("SPRING_FLYWAY_ENABLED", "true");
-                overrides.put("SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE", "1MB");
-                overrides.put("SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE", "8MB");
+                // The container bound must leave headroom above the 1 MiB business limit so
+                // oversized uploads reach ArtifactRegistrationService and are audited as SIZE.
+                overrides.put("SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE", "8MB");
+                overrides.put("SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE", "16MB");
                 overrides.put("BYTE_JUDGE_PROBLEM_WORKER_ID", "1");
                 overrides.put("BYTE_JUDGE_PROBLEM_DATACENTER_ID", "0");
                 overrides.put("BYTE_JUDGE_ARTIFACT_ROOT", artifactRoot().toString());

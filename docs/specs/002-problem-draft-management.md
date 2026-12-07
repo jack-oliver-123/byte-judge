@@ -74,7 +74,7 @@ problem 管理接口需要"会话认证 + 管理员角色 + 实时账户核验"�
 
 ### D5 错误码扩充(在 common-core `ApiError` 冻结)
 
-新增:`VERSION_CONFLICT`(40900 与既有 ALREADY_AUTHENTICATED 冲突,故取 **40910**/HTTP 409)、`PROBLEM_NOT_FOUND` 沿用既有 `NOT_FOUND`(40400)、文件校验失败用 `INVALID_REQUEST`(40000)。数值与既有 13 个码不重叠;04 §12.1 的 `NOT_LOGIN` 示例名不引入,沿用已冻结的 `NOT_AUTHENTICATED`。
+新增:`VERSION_CONFLICT`(40900 与既有 ALREADY_AUTHENTICATED 冲突,故取 **40910**/HTTP 409)、`PROBLEM_NOT_FOUND` 沿用既有 `NOT_FOUND`(40400)、一般文件校验失败用 `INVALID_REQUEST`(40000)、单文件超限用 `PAYLOAD_TOO_LARGE`(41300/HTTP 413)、组数超限用 `ARTIFACT_GROUP_LIMIT_EXCEEDED`(40001/HTTP 400;20 组是业务上限而非修订冲突,不用 409)。数值与既有码不重叠;04 §12.1 的 `NOT_LOGIN` 示例名不引入,沿用已冻结的 `NOT_AUTHENTICATED`。
 
 ### D6 认证与安全
 

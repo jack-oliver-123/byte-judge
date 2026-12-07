@@ -12,9 +12,11 @@ import com.jack.bytejudge.problem.admin.domain.ProblemNotDeletableException;
 import com.jack.bytejudge.problem.admin.domain.ProblemNotFoundException;
 import com.jack.bytejudge.problem.admin.interfaces.http.vo.ProblemDetailView;
 import com.jack.bytejudge.problem.artifact.application.port.DraftArtifactSeam;
+import com.jack.bytejudge.problem.artifact.domain.ArtifactGroupLimitException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactNotFoundException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactSlotOccupiedException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactStorageException;
+import com.jack.bytejudge.problem.artifact.domain.ArtifactTooLargeException;
 import com.jack.bytejudge.problem.artifact.domain.InvalidArtifactException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataAccessException;
@@ -83,6 +85,19 @@ public final class ProblemErrorAdvice extends CommonErrorAdvice {
     ResponseEntity<ApiResponse<Void>> storageUnavailable(HttpServletRequest request,
                                                          DataAccessException failure) {
         return respond(ApiError.SYSTEM_UNAVAILABLE, request, failure);
+    }
+
+    /** Both subclasses are more specific than InvalidArtifactException; Spring picks these first. */
+    @ExceptionHandler(ArtifactTooLargeException.class)
+    ResponseEntity<ApiResponse<Void>> artifactTooLarge(HttpServletRequest request,
+                                                       ArtifactTooLargeException failure) {
+        return respond(ApiError.PAYLOAD_TOO_LARGE, request, failure);
+    }
+
+    @ExceptionHandler(ArtifactGroupLimitException.class)
+    ResponseEntity<ApiResponse<Void>> artifactGroupLimit(HttpServletRequest request,
+                                                         ArtifactGroupLimitException failure) {
+        return respond(ApiError.ARTIFACT_GROUP_LIMIT_EXCEEDED, request, failure);
     }
 
     @ExceptionHandler(InvalidArtifactException.class)

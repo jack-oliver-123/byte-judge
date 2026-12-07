@@ -551,6 +551,10 @@ async function registerArtifact(value: ArtifactUpload) {
       if (failure.error.code === 40910 || failure.error.code === 40000) {
         const outcome = failure.error.code === 40910 ? 'stale' : 'rejected'
         uploadPending.value = { slot, outcome, receipt: null, requestId }
+      } else if (failure.error.code === 41300) {
+        uploadMessage.value = `单个文件不得超过 1 MiB。${request}`
+      } else if (failure.error.code === 40001) {
+        uploadMessage.value = `样例与隐藏数据已满 20 组，仍可补齐已有组的另一侧。${request}`
       } else {
         uploadMessage.value = `服务器拒绝登记，请检查文件后手动重试。${request}`
       }

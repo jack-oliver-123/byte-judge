@@ -2,6 +2,7 @@ package com.jack.bytejudge.common.core.response;
 
 public enum ApiError {
     INVALID_REQUEST(40000, 400, "Invalid request"),
+    ARTIFACT_GROUP_LIMIT_EXCEEDED(40001, 400, "Test-case group limit exceeded"),
     NOT_AUTHENTICATED(40100, 401, "Authentication required"),
     INVALID_CREDENTIALS(40101, 401, "Invalid account or password"),
     ACCESS_DENIED(40300, 403, "Access denied"),
@@ -11,6 +12,7 @@ public enum ApiError {
     METHOD_NOT_ALLOWED(40500, 405, "Method not allowed"),
     ALREADY_AUTHENTICATED(40900, 409, "Log out before signing in again"),
     VERSION_CONFLICT(40910, 409, "The resource was modified concurrently"),
+    PAYLOAD_TOO_LARGE(41300, 413, "Payload exceeds the size limit"),
     LOGIN_RATE_LIMITED(42900, 429, "Too many login attempts"),
     UNSUPPORTED_MEDIA_TYPE(41500, 415, "Unsupported media type"),
     INTERNAL_ERROR(50000, 500, "Internal server error"),
@@ -43,6 +45,7 @@ public enum ApiError {
             case 404 -> NOT_FOUND;
             case 405 -> METHOD_NOT_ALLOWED;
             case 409 -> ALREADY_AUTHENTICATED;
+            case 413 -> PAYLOAD_TOO_LARGE;
             case 415 -> UNSUPPORTED_MEDIA_TYPE;
             case 429 -> LOGIN_RATE_LIMITED;
             case 502, 503, 504 -> SYSTEM_UNAVAILABLE;
