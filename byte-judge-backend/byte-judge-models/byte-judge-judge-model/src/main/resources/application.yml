@@ -9,6 +9,13 @@ spring:
         server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
         group: BYTE_JUDGE
         ip: ${SERVICE_IP:127.0.0.1}
+byte-judge:
+  sandbox:
+    # go-judge HTTP endpoint. The service starts without a sandbox; only a real call fails.
+    base-url: ${BYTE_JUDGE_SANDBOX_BASE_URL:http://127.0.0.1:5050}
+    connect-timeout: ${BYTE_JUDGE_SANDBOX_CONNECT_TIMEOUT:2s}
+    # /run answers only after the command finished, so this must exceed the largest clockLimit.
+    read-timeout: ${BYTE_JUDGE_SANDBOX_READ_TIMEOUT:60s}
 server:
   port: ${SERVER_PORT:8085}
 logging:
