@@ -15,21 +15,16 @@ public final class RestIdentityVerifier implements IdentityVerifier {
 
     public RestIdentityVerifier(LoadBalancerClient loadBalancer, String serviceId, String credential,
                                 Duration connectTimeout, Duration readTimeout) {
-        if (credential == null || credential.length() < 32) {
-            throw new IllegalStateException(
-                    "byte-judge.internal.gateway-credential must be at least 32 characters.");
-        }
         this.transport = new InternalIdentityTransport(loadBalancer, serviceId, "gateway",
-                credential, connectTimeout, readTimeout);
+                credential, connectTimeout, readTimeout, "byte-judge.internal.gateway-credential");
     }
 
     @Override
     public VerificationResult verify(String sessionId, String path, String requestId) {
         InternalIdentityTransport.Verification response = transport.verify(sessionId, path, requestId);
         if (response.status() == 200) {
-            String role = response.role();
-            if ("admin".equals(role) || "user".equals(role)) {
-                return new VerificationResult(200, role);
+            if (response.hasSupportedRole()) {
+                return new VerificationResult(200, response.role());
             }
             throw new IllegalStateException("The identity verification response is invalid.");
         }

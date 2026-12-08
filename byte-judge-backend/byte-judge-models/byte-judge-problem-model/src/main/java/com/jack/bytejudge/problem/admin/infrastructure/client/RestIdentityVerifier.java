@@ -20,12 +20,8 @@ public final class RestIdentityVerifier implements IdentityVerifier {
 
     public RestIdentityVerifier(LoadBalancerClient loadBalancer, String serviceId, String credential,
                                 Duration connectTimeout, Duration readTimeout) {
-        if (credential == null || credential.length() < 32) {
-            throw new IllegalStateException(
-                    "byte-judge.identity.problem-credential must be at least 32 characters.");
-        }
         this.transport = new InternalIdentityTransport(loadBalancer, serviceId, "problem",
-                credential, connectTimeout, readTimeout);
+                credential, connectTimeout, readTimeout, "byte-judge.identity.problem-credential");
     }
 
     @Override
@@ -49,7 +45,7 @@ public final class RestIdentityVerifier implements IdentityVerifier {
         }
         if (userId <= 0 || data.account() == null
                 || !data.account().matches("[a-z0-9_]{4,32}")
-                || !("admin".equals(data.role()) || "user".equals(data.role()))) {
+                || !response.hasSupportedRole()) {
             throw new IllegalStateException("The identity verification response is invalid.");
         }
         return Optional.of(new VerifiedIdentity(userId, data.account(), data.role()));

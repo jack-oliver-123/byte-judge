@@ -33,13 +33,21 @@ public final class InternalIdentityTransport {
 
     public InternalIdentityTransport(LoadBalancerClient loadBalancer, String serviceId, String caller,
                                      String credential, Duration connectTimeout, Duration readTimeout) {
+        this(Objects.requireNonNull(loadBalancer, "loadBalancer"),
+                Objects.requireNonNull(serviceId, "serviceId"), Objects.requireNonNull(caller, "caller"),
+                Objects.requireNonNull(credential, "credential"), connectTimeout, readTimeout,
+                "Internal service credential");
+    }
+
+    public InternalIdentityTransport(LoadBalancerClient loadBalancer, String serviceId, String caller,
+                                     String credential, Duration connectTimeout, Duration readTimeout,
+                                     String credentialProperty) {
+        if (credential == null || credential.length() < 32) {
+            throw new IllegalStateException(credentialProperty + " must be at least 32 characters.");
+        }
         this.loadBalancer = Objects.requireNonNull(loadBalancer, "loadBalancer");
         this.serviceId = Objects.requireNonNull(serviceId, "serviceId");
         Objects.requireNonNull(caller, "caller");
-        String secret = Objects.requireNonNull(credential, "credential");
-        if (secret.length() < 32) {
-            throw new IllegalStateException("Internal service credential must be at least 32 characters.");
-        }
         if (connectTimeout == null || readTimeout == null
                 || connectTimeout.isZero() || connectTimeout.isNegative()
                 || readTimeout.isZero() || readTimeout.isNegative()) {
@@ -50,7 +58,7 @@ public final class InternalIdentityTransport {
         factory.setReadTimeout(readTimeout);
         var restClient = RestClient.builder().requestFactory(factory)
                 .defaultHeader("X-Internal-Service", caller)
-                .defaultHeader("X-Internal-Credential", secret)
+                .defaultHeader("X-Internal-Credential", credential)
                 .build();
         this.client = HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient))
                 .build().createClient(IdentityVerificationClient.class);
@@ -97,6 +105,11 @@ public final class InternalIdentityTransport {
     public record Verification(int status, SafeIdentity identity) {
         public String role() {
             return identity == null ? null : identity.role();
+        }
+
+        public boolean hasSupportedRole() {
+            String role = role();
+            return "admin".equals(role) || "user".equals(role);
         }
     }
 }
