@@ -11,11 +11,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** Fault injection targets disposable Nacos and independent service processes, never local data. */
 class NacosRuntimeFlowTest {
-    private static AuthenticationFlowTest.AuthenticationSystem system;
+    private static AuthenticationFlowSupport system;
 
     @BeforeAll
     static void startSystem() throws Exception {
-        system = new AuthenticationFlowTest.AuthenticationSystem();
+        system = new AuthenticationFlowSupport();
         system.start();
     }
 

@@ -28,11 +28,11 @@ class CrossInstanceSessionTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String RACE_HEADER = "X-Auth9-Race";
     private static final String RACE_TOKEN_HEADER = "X-Auth9-Race-Token";
-    private static AuthenticationFlowTest.AuthenticationSystem system;
+    private static AuthenticationFlowSupport system;
 
     @BeforeAll
     static void startSystem() throws Exception {
-        system = new AuthenticationFlowTest.AuthenticationSystem(Map.of(), 2);
+        system = new AuthenticationFlowSupport(Map.of(), 2);
         system.start();
     }
 
@@ -282,15 +282,15 @@ class CrossInstanceSessionTest {
                 "/api/v1/users/me", Map.of()).statusCode()).isEqualTo(401);
     }
 
-    private static AuthenticationFlowTest.AuthenticationSystem.Browser login(
-            AuthenticationFlowTest.AuthenticationSystem.Credentials credentials) throws Exception {
+    private static AuthenticationFlowSupport.Browser login(
+            AuthenticationFlowSupport.Credentials credentials) throws Exception {
         var browser = system.newBrowser();
         var result = system.login(browser, system.csrf(browser), credentials);
         assertThat(result.response().statusCode()).as(result.response().body()).isEqualTo(200);
         return browser;
     }
 
-    private static AuthenticationFlowTest.AuthenticationSystem.Browser browser(String sessionId) {
+    private static AuthenticationFlowSupport.Browser browser(String sessionId) {
         return system.browserWithSession(sessionId);
     }
 

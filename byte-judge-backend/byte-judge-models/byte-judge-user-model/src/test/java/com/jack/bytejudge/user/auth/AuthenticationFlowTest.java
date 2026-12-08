@@ -1,38 +1,16 @@
 package com.jack.bytejudge.user.auth;
 
-import com.github.dockerjava.api.model.ExposedPort;
-import com.github.dockerjava.api.model.PortBinding;
-import com.github.dockerjava.api.model.Ports;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.connection.RedisPassword;
-import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
-import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
-import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.mysql.MySQLContainer;
-import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.io.IOException;
-import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -43,11 +21,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class AuthenticationFlowTest {
     private static final JsonMapper JSON = AuthenticationFlowSupport.JSON;
-    private static AuthenticationSystem system;
+    private static AuthenticationFlowSupport system;
 
     @org.junit.jupiter.api.BeforeAll
     static void startSystem() throws Exception {
-        system = new AuthenticationSystem();
+        system = new AuthenticationFlowSupport();
         system.start();
     }
 
@@ -171,7 +149,7 @@ class AuthenticationFlowTest {
 
         var wrongPasswordBrowser = system.newBrowser();
         var wrongPassword = system.login(wrongPasswordBrowser, system.csrf(wrongPasswordBrowser),
-                new AuthenticationSystem.FixtureUser(system.disabledUser.account(), "wrong-" + UUID.randomUUID(),
+                new AuthenticationFlowSupport.FixtureUser(system.disabledUser.account(), "wrong-" + UUID.randomUUID(),
                         system.disabledUser.role(), system.disabledUser.status()));
         assertThat(wrongPassword.response.statusCode()).as("a disabled account must not reveal its state")
                 .isEqualTo(401);
@@ -181,11 +159,11 @@ class AuthenticationFlowTest {
     void nonexistentAccountAndWrongPasswordProduceTheSameRejection() throws Exception {
         var wrongPasswordBrowser = system.newBrowser();
         var wrongPassword = system.login(wrongPasswordBrowser, system.csrf(wrongPasswordBrowser),
-                new AuthenticationSystem.FixtureUser(system.administrator.account(),
+                new AuthenticationFlowSupport.FixtureUser(system.administrator.account(),
                         "wrong-" + UUID.randomUUID(), "admin", "normal"));
         var unknownBrowser = system.newBrowser();
         var unknown = system.login(unknownBrowser, system.csrf(unknownBrowser),
-                new AuthenticationSystem.FixtureUser("no_such_account", system.administrator.password(),
+                new AuthenticationFlowSupport.FixtureUser("no_such_account", system.administrator.password(),
                         "user", "normal"));
 
         assertThat(wrongPassword.response.statusCode()).isEqualTo(401);
@@ -261,9 +239,9 @@ class AuthenticationFlowTest {
         assertLoginError(system.post(browser, "/api/v1/auth/login", "application/json",
                 token.headerName(), token.token(), system.loginBody(system.administrator) + "{}"),
                 400, 40000, browser);
-        assertLoginError(system.login(browser, token, new AuthenticationSystem.FixtureUser("ab",
+        assertLoginError(system.login(browser, token, new AuthenticationFlowSupport.FixtureUser("ab",
                 system.administrator.password(), "user", "normal")).response, 400, 40000, browser);
-        assertLoginError(system.login(browser, token, new AuthenticationSystem.FixtureUser("http_admin",
+        assertLoginError(system.login(browser, token, new AuthenticationFlowSupport.FixtureUser("http_admin",
                 "short", "admin", "normal")).response, 400, 40000, browser);
         assertLoginError(system.post(browser, "/api/v1/auth/login", "text/plain",
                 token.headerName(), token.token(), system.loginBody(system.administrator)),
@@ -667,7 +645,7 @@ class AuthenticationFlowTest {
 
         var wrongPasswordBrowser = system.newBrowser();
         var wrongPassword = system.login(wrongPasswordBrowser, system.csrf(wrongPasswordBrowser),
-                new AuthenticationSystem.FixtureUser(ordinary.account(), "wrong-" + UUID.randomUUID(),
+                new AuthenticationFlowSupport.FixtureUser(ordinary.account(), "wrong-" + UUID.randomUUID(),
                         "user", "normal"));
         assertThat(wrongPassword.response.statusCode()).isEqualTo(401);
 
@@ -708,7 +686,7 @@ class AuthenticationFlowTest {
         }
 
         var unknown = system.loginRaw(browser, token, unknownAccount("blocked"), Map.of());
-        var existing = system.loginRaw(browser, token, new AuthenticationSystem.FixtureUser(
+        var existing = system.loginRaw(browser, token, new AuthenticationFlowSupport.FixtureUser(
                 system.ordinaryUser.account(), "wrong-" + UUID.randomUUID(), "user", "normal"), Map.of());
         assertRateLimited(unknown);
         assertRateLimited(existing);
@@ -746,12 +724,12 @@ class AuthenticationFlowTest {
                 default -> target.account();
             };
             assertCredentialRejection(system.loginRaw(browser, token,
-                    new AuthenticationSystem.FixtureUser(variant, wrong, "user", "normal"), Map.of()));
+                    new AuthenticationFlowSupport.FixtureUser(variant, wrong, "user", "normal"), Map.of()));
         }
 
         var blockedBrowser = system.newBrowserAt("127.31.2.1");
         assertRateLimited(system.loginRaw(blockedBrowser, system.csrf(blockedBrowser),
-                new AuthenticationSystem.FixtureUser(
+                new AuthenticationFlowSupport.FixtureUser(
                         "  " + target.account().toUpperCase(Locale.ROOT) + "  ", wrong, "user", "normal"),
                 Map.of()));
 
@@ -764,8 +742,8 @@ class AuthenticationFlowTest {
     void concurrentFailuresAdmitExactlyTheThreshold() throws Exception {
         String source = "127.32.1.1";
         int count = 20;
-        var browsers = new ArrayList<AuthenticationSystem.Browser>();
-        var tokens = new ArrayList<AuthenticationSystem.CsrfToken>();
+        var browsers = new ArrayList<AuthenticationFlowSupport.Browser>();
+        var tokens = new ArrayList<AuthenticationFlowSupport.CsrfToken>();
         for (int index = 0; index < count; index++) {
             var browser = system.newBrowserAt(source);
             browsers.add(browser);
@@ -910,8 +888,8 @@ class AuthenticationFlowTest {
                         || key.contains("203.0.113."));
     }
 
-    private AuthenticationSystem.FixtureUser unknownAccount(String prefix) {
-        return new AuthenticationSystem.FixtureUser(
+    private AuthenticationFlowSupport.FixtureUser unknownAccount(String prefix) {
+        return new AuthenticationFlowSupport.FixtureUser(
                 prefix + UUID.randomUUID().toString().replace("-", "").substring(0, 8),
                 "wrong-" + UUID.randomUUID(), "user", "normal");
     }
@@ -941,7 +919,7 @@ class AuthenticationFlowTest {
     }
 
     private void assertLoginError(HttpResponse<String> response, int status, int code,
-                                  AuthenticationSystem.Browser browser) {
+                                  AuthenticationFlowSupport.Browser browser) {
         assertThat(response.statusCode()).as(response.body()).isEqualTo(status);
         var body = JSON.readTree(response.body());
         assertThat(body.path("code").asInt(-1)).isEqualTo(code);
@@ -957,7 +935,7 @@ class AuthenticationFlowTest {
     }
 
     private void assertSessionCookie(HttpResponse<String> response,
-                                     AuthenticationSystem.Browser browser) {
+                                     AuthenticationFlowSupport.Browser browser) {
         var sessionCookies = response.headers().allValues("Set-Cookie").stream()
                 .filter(value -> value.startsWith("BJSESSION=")).toList();
         assertThat(sessionCookies).hasSize(1);
@@ -969,27 +947,7 @@ class AuthenticationFlowTest {
         assertThat(browser.cookie("BJSESSION")).isNotBlank();
     }
 
-    private String sessionCookieValue(AuthenticationSystem.Browser browser) {
+    private String sessionCookieValue(AuthenticationFlowSupport.Browser browser) {
         return browser.cookie("BJSESSION");
-    }
-
-    // The reusable system now lives in AuthenticationFlowSupport; keep this alias for the other
-    // flow tests that reference AuthenticationFlowTest.AuthenticationSystem.
-    static final class AuthenticationSystem extends AuthenticationFlowSupport.AuthenticationSystem {
-        AuthenticationSystem() {
-            super();
-        }
-
-        AuthenticationSystem(Map<String, String> extraEnvironment) {
-            super(extraEnvironment);
-        }
-
-        AuthenticationSystem(Map<String, String> extraEnvironment, int userInstances) {
-            super(extraEnvironment, userInstances);
-        }
-
-        AuthenticationSystem(Map<String, String> extraEnvironment, int userInstances, boolean problemEnabled) {
-            super(extraEnvironment, userInstances, problemEnabled);
-        }
     }
 }

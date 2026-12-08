@@ -25,12 +25,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ProblemDraftFlowTest {
     private static final JsonMapper JSON = AuthenticationFlowSupport.JSON;
-    private static AuthenticationFlowSupport.AuthenticationSystem system;
+    private static AuthenticationFlowSupport system;
+    private static AuthenticationFlowSupport.ProblemDraftFixture draft;
 
     @BeforeAll
     static void startSystem() throws Exception {
-        system = new AuthenticationFlowSupport.AuthenticationSystem(Map.of(), 1, true);
-        system.start();
+        system = new AuthenticationFlowSupport();
+        draft = system.startWithProblemDraft();
     }
 
     @AfterAll
@@ -143,13 +144,13 @@ class ProblemDraftFlowTest {
         assertThat(getDetail(admin, problemId).path("revision").asInt())
                 .as("a rejected save does not advance the revision").isEqualTo(2);
 
-        var missing = system.problemCall(admin.browser(), "PATCH",
+        var missing = draft.call(admin.browser(), "PATCH",
                 "/api/v1/admin/problems/99999999/draft", csrf(admin), patchBody(0, fields),
                 "application/json");
         assertThat(missing.statusCode()).as(missing.body()).isEqualTo(404);
         assertThat(json(missing).path("code").asInt(-1)).isEqualTo(40400);
 
-        var missingRevision = system.problemCall(admin.browser(), "PATCH",
+        var missingRevision = draft.call(admin.browser(), "PATCH",
                 "/api/v1/admin/problems/" + problemId + "/draft", csrf(admin),
                 JSON.writeValueAsString(fields).getBytes(StandardCharsets.UTF_8), "application/json");
         assertThat(missingRevision.statusCode()).as(missingRevision.body()).isEqualTo(400);
@@ -282,7 +283,7 @@ class ProblemDraftFlowTest {
                 getDetail(admin, medium).path("problemNo").asInt());
 
         for (int pageSize : List.of(10, 20, 50)) {
-            var accepted = system.problemCall(admin.browser(), "GET",
+            var accepted = draft.call(admin.browser(), "GET",
                     "/api/v1/admin/problems?title=" + url(token) + "&pageNum=1&pageSize=" + pageSize,
                     Map.of(), null, null);
             assertThat(accepted.statusCode()).as("pageSize %s: %s", pageSize, accepted.body()).isEqualTo(200);
@@ -324,7 +325,7 @@ class ProblemDraftFlowTest {
         var deleted = deleteDraft(admin, problemId, 0);
         assertThat(deleted.statusCode()).as(deleted.body()).isEqualTo(200);
 
-        var direct = system.problemCall(admin.browser(), "GET",
+        var direct = draft.call(admin.browser(), "GET",
                 "/api/v1/admin/problems/" + problemId, Map.of(), null, null);
         assertThat(direct.statusCode()).as("a deleted draft is not retrievable").isEqualTo(404);
         assertThat(json(direct).path("code").asInt(-1)).isEqualTo(40400);
@@ -372,7 +373,7 @@ class ProblemDraftFlowTest {
         assertThat(sample.path("byteSize").asLong()).isZero();
         assertThat(sample.path("contentDigest").asText()).isEqualTo(sha256(new byte[0]));
         assertThat(manifest.get(0).path("contentDigest").asText()).isEqualTo(sha256(original));
-        assertThat(system.problemAuditCount("ARTIFACT_REPLACE", "SUCCESS", problemId)).isEqualTo(1);
+        assertThat(draft.auditCount("ARTIFACT_REPLACE", "SUCCESS", problemId)).isEqualTo(1);
 
         var stale = replaceArtifact(admin, problemId, artifactId, 2, "stale.in", original);
         assertThat(stale.statusCode()).as(stale.body()).isEqualTo(409);
@@ -410,7 +411,7 @@ class ProblemDraftFlowTest {
         assertThat(newArtifactId).isNotEqualTo(artifactId);
         JsonNode beforeStale = getDetail(admin, problemId);
         assertThat(beforeStale.path("artifacts").size()).isEqualTo(2);
-        assertThat(system.problemAuditCount("ARTIFACT_DELETE", "SUCCESS", problemId)).isEqualTo(1);
+        assertThat(draft.auditCount("ARTIFACT_DELETE", "SUCCESS", problemId)).isEqualTo(1);
 
         var stale = deleteArtifact(admin, problemId, newArtifactId, 3);
         assertThat(stale.statusCode()).as(stale.body()).isEqualTo(409);
@@ -472,7 +473,7 @@ class ProblemDraftFlowTest {
         JsonNode otherAfter = getDetail(admin, other);
         assertThat(otherAfter.path("revision")).isEqualTo(otherBefore.path("revision"));
         assertThat(otherAfter.path("artifacts")).isEqualTo(otherBefore.path("artifacts"));
-        assertThat(system.problemAuditCount("ARTIFACT_ORDER", "SUCCESS", problemId)).isEqualTo(1);
+        assertThat(draft.auditCount("ARTIFACT_ORDER", "SUCCESS", problemId)).isEqualTo(1);
     }
 
     @Test
@@ -496,13 +497,13 @@ class ProblemDraftFlowTest {
         assertThat(json(malformedId).path("code").asInt()).isEqualTo(40000);
 
         // A reorder body must name at least one item and reject unknown fields.
-        var empty = system.problemCall(admin.browser(), "PATCH",
+        var empty = draft.call(admin.browser(), "PATCH",
                 "/api/v1/admin/problems/" + owner + "/draft/artifacts", jsonHeaders(admin),
                 "{\"expectedRevision\":1,\"items\":[]}".getBytes(StandardCharsets.UTF_8),
                 "application/json");
         assertThat(empty.statusCode()).as(empty.body()).isEqualTo(400);
         assertThat(json(empty).path("code").asInt()).isEqualTo(40000);
-        var unknownField = system.problemCall(admin.browser(), "PATCH",
+        var unknownField = draft.call(admin.browser(), "PATCH",
                 "/api/v1/admin/problems/" + owner + "/draft/artifacts", jsonHeaders(admin),
                 ("{\"expectedRevision\":1,\"items\":[{\"artifactId\":\"" + artifactId
                         + "\",\"displayOrder\":1}],\"extra\":true}").getBytes(StandardCharsets.UTF_8),
@@ -532,7 +533,7 @@ class ProblemDraftFlowTest {
         assertThat(receipt.path("caseOrder").asInt()).isEqualTo(1);
         assertThat(receipt.path("displayOrder").asInt()).isZero();
         assertThat(first.body()).as("no filesystem path or content may leak")
-                .doesNotContain(system.artifactRoot().toString().replace('\\', '/'))
+                .doesNotContain(draft.artifactRoot().toString().replace('\\', '/'))
                 .doesNotContain("样例输入\r\n1 2");
         assertThat(getDetail(admin, problemId).path("revision").asInt())
                 .as("an accepted upload advances the draft revision").isEqualTo(revision + 1);
@@ -543,7 +544,7 @@ class ProblemDraftFlowTest {
                 .isEqualTo(sha256(content));
         assertThat(afterUpload.toString()).as("detail exposes manifest metadata but no file bytes")
                 .doesNotContain("样例输入\r\n1 2");
-        assertThat(system.artifactRowCount(problemId)).isEqualTo(1);
+        assertThat(draft.artifactRowCount(problemId)).isEqualTo(1);
 
         // Content-addressed dedup: identical bytes in a different slot are a second manifest entry
         // with the same digest and a distinct artifact id.
@@ -554,13 +555,13 @@ class ProblemDraftFlowTest {
         assertThat(duplicateData.path("artifactId").asText())
                 .isNotEqualTo(receipt.path("artifactId").asText());
         revision += 1;
-        assertThat(system.artifactRowCount(problemId)).isEqualTo(2);
+        assertThat(draft.artifactRowCount(problemId)).isEqualTo(2);
 
         // The same live slot is never silently replaced.
         var occupied = upload(admin, problemId, revision, "SAMPLE_INPUT", 1, 0, "again.txt", content);
         assertThat(occupied.statusCode()).as(occupied.body()).isEqualTo(400);
         assertThat(json(occupied).path("code").asInt(-1)).isEqualTo(40000);
-        assertThat(system.artifactRowCount(problemId)).isEqualTo(2);
+        assertThat(draft.artifactRowCount(problemId)).isEqualTo(2);
 
         // Empty content is valid (SHA-256 of no bytes); missing content is not.
         var empty = upload(admin, problemId, revision, "SAMPLE_OUTPUT", 1, 0, "empty.txt", new byte[0]);
@@ -589,9 +590,9 @@ class ProblemDraftFlowTest {
         var oversize = upload(admin, problemId, revision, "HIDDEN_OUTPUT", 4, 3, "too-large.out", tooLarge);
         assertThat(oversize.statusCode()).as(oversize.body()).isEqualTo(413);
         assertThat(json(oversize).path("code").asInt(-1)).isEqualTo(41300);
-        assertThat(system.problemAuditDump()).as("the rejection reason is SIZE, not a generic INVALID")
+        assertThat(draft.auditDump()).as("the rejection reason is SIZE, not a generic INVALID")
                 .contains("|ARTIFACT_UPLOAD|REJECTED|SIZE|");
-        assertThat(system.artifactRowCount(problemId))
+        assertThat(draft.artifactRowCount(problemId))
                 .as("a rejected upload leaves no manifest").isEqualTo(4);
 
         var missingProblem = upload(admin, 99_999_999L, 0, "SAMPLE_INPUT", 1, 0, "x.txt", content);
@@ -620,7 +621,7 @@ class ProblemDraftFlowTest {
         var overCap = upload(admin, problemId, revision, "SAMPLE_INPUT", 11, 0, "over.in", new byte[]{21});
         assertThat(overCap.statusCode()).as(overCap.body()).isEqualTo(400);
         assertThat(json(overCap).path("code").asInt(-1)).isEqualTo(40001);
-        assertThat(system.problemAuditDump()).as("the rejection reason is GROUP_LIMIT, not a generic INVALID")
+        assertThat(draft.auditDump()).as("the rejection reason is GROUP_LIMIT, not a generic INVALID")
                 .contains("|ARTIFACT_UPLOAD|REJECTED|GROUP_LIMIT|");
 
         // The 20-group budget is unchanged; filling the other half of an existing group is not a
@@ -638,11 +639,11 @@ class ProblemDraftFlowTest {
         // Guest through the gateway: refused before any downstream work, so do not wait for a
         // problem-service access line.
         var guest = system.newBrowser();
-        var guestList = system.problemCallNoWait(guest, "GET", "/api/v1/admin/problems",
+        var guestList = draft.callNoWait(guest, "GET", "/api/v1/admin/problems",
                 Map.of(), null, null);
         assertThat(guestList.statusCode()).isEqualTo(401);
         assertThat(json(guestList).path("code").asInt(-1)).isEqualTo(40100);
-        var guestCreate = system.problemCallNoWait(guest, "POST", "/api/v1/admin/problems",
+        var guestCreate = draft.callNoWait(guest, "POST", "/api/v1/admin/problems",
                 Map.of("Content-Type", "application/json"),
                 "{\"title\":\"x\"}".getBytes(StandardCharsets.UTF_8), "application/json");
         assertThat(guestCreate.statusCode()).isEqualTo(401);
@@ -653,8 +654,8 @@ class ProblemDraftFlowTest {
         forged.put("X-User-Id", "1");
         forged.put("X-User-Role", "admin");
         forged.put("X-Internal-Service", "gateway");
-        forged.put("X-Internal-Credential", system.problemCredential());
-        var forgedList = system.problemCallNoWait(guest, "GET", "/api/v1/admin/problems",
+        forged.put("X-Internal-Credential", draft.credential());
+        var forgedList = draft.callNoWait(guest, "GET", "/api/v1/admin/problems",
                 forged, null, null);
         assertThat(forgedList.statusCode()).as("forged identity headers are stripped").isEqualTo(401);
         assertThat(json(forgedList).path("code").asInt(-1)).isEqualTo(40100);
@@ -667,39 +668,39 @@ class ProblemDraftFlowTest {
         var ordinaryHeaders = new LinkedHashMap<String, String>();
         ordinaryHeaders.put(ordinaryCsrf.headerName(), ordinaryCsrf.token());
         ordinaryHeaders.put("X-User-Role", "admin");
-        var ordinaryList = system.problemCallNoWait(ordinaryBrowser, "GET", "/api/v1/admin/problems",
+        var ordinaryList = draft.callNoWait(ordinaryBrowser, "GET", "/api/v1/admin/problems",
                 ordinaryHeaders, null, null);
         assertThat(ordinaryList.statusCode()).isEqualTo(403);
         assertThat(json(ordinaryList).path("code").asInt(-1)).isEqualTo(40300);
-        var ordinaryCreate = system.problemCallNoWait(ordinaryBrowser, "POST", "/api/v1/admin/problems",
+        var ordinaryCreate = draft.callNoWait(ordinaryBrowser, "POST", "/api/v1/admin/problems",
                 ordinaryHeaders, "{\"title\":\"x\"}".getBytes(StandardCharsets.UTF_8), "application/json");
         assertThat(ordinaryCreate.statusCode()).isEqualTo(403);
         assertThat(json(ordinaryCreate).path("code").asInt(-1)).isEqualTo(40300);
 
         // CSRF is required for every management write.
         var admin = administrator();
-        var noCsrf = system.problemCall(admin.browser(), "POST", "/api/v1/admin/problems",
+        var noCsrf = draft.call(admin.browser(), "POST", "/api/v1/admin/problems",
                 Map.of("Content-Type", "application/json"),
                 "{\"title\":\"csrf\"}".getBytes(StandardCharsets.UTF_8), "application/json");
         assertThat(noCsrf.statusCode()).as(noCsrf.body()).isEqualTo(403);
         assertThat(json(noCsrf).path("code").asInt(-1)).isEqualTo(40301);
-        var wrongCsrf = system.problemCall(admin.browser(), "POST", "/api/v1/admin/problems",
+        var wrongCsrf = draft.call(admin.browser(), "POST", "/api/v1/admin/problems",
                 Map.of("Content-Type", "application/json", admin.headerName(), "invalid-token"),
                 "{\"title\":\"csrf\"}".getBytes(StandardCharsets.UTF_8), "application/json");
         assertThat(wrongCsrf.statusCode()).as(wrongCsrf.body()).isEqualTo(403);
         assertThat(json(wrongCsrf).path("code").asInt(-1)).isEqualTo(40301);
 
         // Direct service access bypassing the gateway executes the same authentication.
-        var directGuest = system.problemDirectCall(system.newBrowser(), "GET",
+        var directGuest = draft.directCall(system.newBrowser(), "GET",
                 "/api/v1/admin/problems", forged, null, null);
         assertThat(directGuest.statusCode()).as("direct service calls reject guest/forged identity")
                 .isEqualTo(401);
         assertThat(json(directGuest).path("code").asInt(-1)).isEqualTo(40100);
-        var directOrdinary = system.problemDirectCall(ordinaryBrowser, "GET",
+        var directOrdinary = draft.directCall(ordinaryBrowser, "GET",
                 "/api/v1/admin/problems", Map.of(), null, null);
         assertThat(directOrdinary.statusCode()).isEqualTo(403);
         assertThat(json(directOrdinary).path("code").asInt(-1)).isEqualTo(40300);
-        var directAdmin = system.problemDirectCall(admin.browser(), "GET",
+        var directAdmin = draft.directCall(admin.browser(), "GET",
                 "/api/v1/admin/problems", Map.of(), null, null);
         assertThat(directAdmin.statusCode()).as(directAdmin.body()).isEqualTo(200);
     }
@@ -712,12 +713,12 @@ class ProblemDraftFlowTest {
                 .isEqualTo(200);
         var csrf = system.csrf(browser);
         var headers = Map.of(csrf.headerName(), csrf.token());
-        var healthy = system.problemCall(browser, "GET", "/api/v1/admin/problems", headers, null, null);
+        var healthy = draft.call(browser, "GET", "/api/v1/admin/problems", headers, null, null);
         assertThat(healthy.statusCode()).as(healthy.body()).isEqualTo(200);
 
         try {
             system.bumpAuthEpoch(fixtureAdmin.account());
-            var afterEpoch = system.problemCallNoWait(browser, "GET", "/api/v1/admin/problems",
+            var afterEpoch = draft.callNoWait(browser, "GET", "/api/v1/admin/problems",
                     headers, null, null);
             assertThat(afterEpoch.statusCode())
                     .as("an authentication epoch change invalidates the shared session").isEqualTo(401);
@@ -728,11 +729,11 @@ class ProblemDraftFlowTest {
                     .isEqualTo(200);
             var freshCsrf = system.csrf(browser);
             var freshHeaders = Map.of(freshCsrf.headerName(), freshCsrf.token());
-            assertThat(system.problemCall(browser, "GET", "/api/v1/admin/problems",
+            assertThat(draft.call(browser, "GET", "/api/v1/admin/problems",
                     freshHeaders, null, null).statusCode()).isEqualTo(200);
 
             system.setStatus(fixtureAdmin.account(), "disabled");
-            var afterDisable = system.problemCallNoWait(browser, "GET", "/api/v1/admin/problems",
+            var afterDisable = draft.callNoWait(browser, "GET", "/api/v1/admin/problems",
                     freshHeaders, null, null);
             assertThat(afterDisable.statusCode()).as("a disabled account is refused on the next request")
                     .isEqualTo(401);
@@ -767,22 +768,22 @@ class ProblemDraftFlowTest {
         JsonNode deletedData = json(deleteResponse).path("data");
         assertThat(deletedData.path("status").asText()).isEqualTo("DELETED");
 
-        assertThat(system.problemAuditCount("PROBLEM_CREATE", "SUCCESS", problemId)).isEqualTo(1);
-        assertThat(system.problemAuditCount("PROBLEM_UPDATE", "SUCCESS", problemId)).isEqualTo(1);
-        assertThat(system.problemAuditCount("ARTIFACT_UPLOAD", "SUCCESS", problemId)).isEqualTo(1);
-        assertThat(system.problemAuditCount("ARTIFACT_UPLOAD", "REJECTED", problemId)).isEqualTo(1);
-        assertThat(system.problemAuditCount("PROBLEM_DELETE", "SUCCESS", problemId)).isEqualTo(1);
-        String audit = system.problemAuditDump();
+        assertThat(draft.auditCount("PROBLEM_CREATE", "SUCCESS", problemId)).isEqualTo(1);
+        assertThat(draft.auditCount("PROBLEM_UPDATE", "SUCCESS", problemId)).isEqualTo(1);
+        assertThat(draft.auditCount("ARTIFACT_UPLOAD", "SUCCESS", problemId)).isEqualTo(1);
+        assertThat(draft.auditCount("ARTIFACT_UPLOAD", "REJECTED", problemId)).isEqualTo(1);
+        assertThat(draft.auditCount("PROBLEM_DELETE", "SUCCESS", problemId)).isEqualTo(1);
+        String audit = draft.auditDump();
         assertThat(audit).contains(system.administrator.account())
                 .as("audit rows never carry statement or file content")
                 .doesNotContain(marker, new String(content, StandardCharsets.UTF_8));
 
-        String problemLog = java.nio.file.Files.readString(system.problemApplicationLog(),
+        String problemLog = java.nio.file.Files.readString(draft.applicationLog(),
                 StandardCharsets.UTF_8);
         assertThat(problemLog).as("application logs never carry statement or file content")
                 .doesNotContain(marker, new String(content, StandardCharsets.UTF_8));
         assertThat(problemLog).as("application logs never carry credentials or session material")
-                .doesNotContain(system.administrator.password(), system.problemCredential(),
+                .doesNotContain(system.administrator.password(), draft.credential(),
                         system.ordinaryUser.password());
         System.out.println("PROBLEM_ACCEPTANCE_AUDIT problemNo=" + problemNo + " auditRows=" + audit.lines().count());
     }
@@ -802,7 +803,7 @@ class ProblemDraftFlowTest {
         }
     }
 
-    private record AdminSession(AuthenticationFlowSupport.AuthenticationSystem.Browser browser,
+    private record AdminSession(AuthenticationFlowSupport.Browser browser,
                                 String headerName, String token) { }
 
     private static AdminSession administrator() throws Exception {
@@ -827,7 +828,7 @@ class ProblemDraftFlowTest {
 
     private static HttpResponse<String> create(AdminSession admin, String title) throws Exception {
         var body = JSON.writeValueAsString(Map.of("title", title)).getBytes(StandardCharsets.UTF_8);
-        return system.problemCall(admin.browser(), "POST", "/api/v1/admin/problems",
+        return draft.call(admin.browser(), "POST", "/api/v1/admin/problems",
                 jsonHeaders(admin), body, "application/json");
     }
 
@@ -847,7 +848,7 @@ class ProblemDraftFlowTest {
     }
 
     private static void assertInvalidCreate(AdminSession admin, Map<String, Object> body) throws Exception {
-        var response = system.problemCall(admin.browser(), "POST", "/api/v1/admin/problems",
+        var response = draft.call(admin.browser(), "POST", "/api/v1/admin/problems",
                 jsonHeaders(admin), JSON.writeValueAsString(body).getBytes(StandardCharsets.UTF_8),
                 "application/json");
         assertThat(response.statusCode()).as("body %s: %s", body, response.body()).isEqualTo(400);
@@ -855,14 +856,14 @@ class ProblemDraftFlowTest {
     }
 
     private static JsonNode getDetail(AdminSession admin, long problemId) throws Exception {
-        var response = system.problemCall(admin.browser(), "GET",
+        var response = draft.call(admin.browser(), "GET",
                 "/api/v1/admin/problems/" + problemId, Map.of(), null, null);
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         return json(response).path("data");
     }
 
     private static JsonNode list(AdminSession admin, String path) throws Exception {
-        var response = system.problemCall(admin.browser(), "GET", path, Map.of(), null, null);
+        var response = draft.call(admin.browser(), "GET", path, Map.of(), null, null);
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         assertThat(json(response).path("code").asInt(-1)).isZero();
         return json(response).path("data");
@@ -873,14 +874,14 @@ class ProblemDraftFlowTest {
     }
 
     private static void assertInvalidList(AdminSession admin, String path) throws Exception {
-        var response = system.problemCall(admin.browser(), "GET", path, Map.of(), null, null);
+        var response = draft.call(admin.browser(), "GET", path, Map.of(), null, null);
         assertThat(response.statusCode()).as(path + ": " + response.body()).isEqualTo(400);
         assertThat(json(response).path("code").asInt(-1)).isEqualTo(40000);
     }
 
     private static HttpResponse<String> saveDraft(AdminSession admin, long problemId, int expectedRevision,
                                                   Map<String, Object> fields) throws Exception {
-        return system.problemCall(admin.browser(), "PATCH",
+        return draft.call(admin.browser(), "PATCH",
                 "/api/v1/admin/problems/" + problemId + "/draft", csrf(admin),
                 patchBody(expectedRevision, fields), "application/json");
     }
@@ -908,7 +909,7 @@ class ProblemDraftFlowTest {
 
     private static void assertInvalidPatch(AdminSession admin, long problemId, byte[] body)
             throws Exception {
-        var response = system.problemCall(admin.browser(), "PATCH",
+        var response = draft.call(admin.browser(), "PATCH",
                 "/api/v1/admin/problems/" + problemId + "/draft", csrf(admin), body,
                 "application/json");
         assertThat(response.statusCode()).as(response.body()).isEqualTo(400);
@@ -967,7 +968,7 @@ class ProblemDraftFlowTest {
 
     private static HttpResponse<String> deleteDraft(AdminSession admin, long problemId, int expectedRevision)
             throws Exception {
-        return system.problemCall(admin.browser(), "DELETE",
+        return draft.call(admin.browser(), "DELETE",
                 "/api/v1/admin/problems/" + problemId + "?expectedRevision=" + expectedRevision,
                 csrf(admin), null, null);
     }
@@ -988,9 +989,9 @@ class ProblemDraftFlowTest {
         fields.put("caseOrder", Integer.toString(caseOrder));
         fields.put("displayOrder", Integer.toString(displayOrder));
         fields.put("expectedRevision", Integer.toString(expectedRevision));
-        var multipart = system.multipart("----ProblemDraft" + UUID.randomUUID(), fields,
+        var multipart = draft.multipart("----ProblemDraft" + UUID.randomUUID(), fields,
                 fileName == null ? null : "file", fileName, content == null ? new byte[0] : content);
-        return system.problemCall(admin.browser(), "POST",
+        return draft.call(admin.browser(), "POST",
                 "/api/v1/admin/problems/" + problemId + "/draft/artifacts", csrf(admin),
                 multipart.bytes(), multipart.contentType());
     }
@@ -1001,9 +1002,9 @@ class ProblemDraftFlowTest {
             throws Exception {
         var fields = new LinkedHashMap<String, String>();
         fields.put("expectedRevision", Integer.toString(expectedRevision));
-        var multipart = system.multipart("----ProblemDraft" + UUID.randomUUID(), fields,
+        var multipart = draft.multipart("----ProblemDraft" + UUID.randomUUID(), fields,
                 "file", fileName, content);
-        return system.problemCall(admin.browser(), "PUT",
+        return draft.call(admin.browser(), "PUT",
                 "/api/v1/admin/problems/" + problemId + "/draft/artifacts/" + artifactId,
                 csrf(admin), multipart.bytes(), multipart.contentType());
     }
@@ -1011,7 +1012,7 @@ class ProblemDraftFlowTest {
     private static HttpResponse<String> deleteArtifact(AdminSession admin, long problemId,
                                                        String artifactId, int expectedRevision)
             throws Exception {
-        return system.problemCall(admin.browser(), "DELETE",
+        return draft.call(admin.browser(), "DELETE",
                 "/api/v1/admin/problems/" + problemId + "/draft/artifacts/" + artifactId
                         + "?expectedRevision=" + expectedRevision,
                 csrf(admin), null, null);
@@ -1027,7 +1028,7 @@ class ProblemDraftFlowTest {
                 .map(entry -> Map.of("artifactId", entry.getKey(),
                         "displayOrder", entry.getValue()))
                 .toList());
-        return system.problemCall(admin.browser(), "PATCH",
+        return draft.call(admin.browser(), "PATCH",
                 "/api/v1/admin/problems/" + problemId + "/draft/artifacts",
                 jsonHeaders(admin), JSON.writeValueAsString(body).getBytes(StandardCharsets.UTF_8),
                 "application/json");
