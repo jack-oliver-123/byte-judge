@@ -2,6 +2,16 @@ import type { ApiEnvelope, CsrfToken } from '@/types/api'
 
 let csrf: Promise<CsrfToken> | null = null
 
+function isCsrfToken(value: unknown): value is CsrfToken {
+  const token = value as Partial<CsrfToken> | null
+  return (
+    !!token &&
+    typeof token === 'object' &&
+    typeof token.headerName === 'string' &&
+    typeof token.token === 'string'
+  )
+}
+
 export async function csrfHeader(force = false): Promise<Record<string, string>> {
   const token = await getCsrf(force)
   return { [token.headerName]: token.token }
@@ -9,7 +19,7 @@ export async function csrfHeader(force = false): Promise<Record<string, string>>
 
 export async function getCsrf(force = false): Promise<CsrfToken> {
   if (force || !csrf) {
-    const pending = request<CsrfToken>('/auth/csrf').catch((error) => {
+    const pending = request('/auth/csrf', {}, isCsrfToken).catch((error) => {
       if (csrf === pending) csrf = null
       throw error
     })
@@ -48,6 +58,16 @@ export class ApiError extends Error {
   }
 }
 
+export class InvalidPayloadError extends ApiError {
+  constructor(status: number, requestId: string | null) {
+    super(status, 0, requestId, '服务器响应格式异常，请稍后重试确认。')
+  }
+}
+
+export function requestIdSuffix(requestId: string | null): string {
+  return requestId ? ` 请求编号：${requestId}` : ''
+}
+
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   body?: unknown
@@ -55,7 +75,11 @@ interface RequestOptions {
   signal?: AbortSignal
 }
 
-export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function request<T>(
+  path: string,
+  options: RequestOptions,
+  validate: (value: unknown) => value is T,
+): Promise<T> {
   const { body } = options
   const multipart = body instanceof FormData
   const response = await fetch(`/api/v1${path}`, {
@@ -70,9 +94,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     signal: options.signal,
   })
 
-  let payload: Partial<ApiEnvelope<T>> | null = null
+  let payload: Partial<ApiEnvelope<unknown>> | null = null
   try {
-    payload = (await response.json()) as Partial<ApiEnvelope<T>>
+    payload = (await response.json()) as Partial<ApiEnvelope<unknown>>
     if (
       !payload ||
       typeof payload !== 'object' ||
@@ -102,5 +126,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     )
   }
 
-  return payload.data as T
+  if (!validate(payload.data)) {
+    throw new InvalidPayloadError(response.status, payload.requestId ?? null)
+  }
+  return payload.data
 }

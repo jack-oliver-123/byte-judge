@@ -6,6 +6,7 @@ import com.jack.bytejudge.problem.artifact.application.command.ReplaceArtifactCo
 import com.jack.bytejudge.problem.artifact.application.port.ArtifactStore;
 import com.jack.bytejudge.problem.artifact.application.port.ArtifactUnitOfWork;
 import com.jack.bytejudge.problem.artifact.application.port.DraftArtifactSeam;
+import com.jack.bytejudge.problem.artifact.application.port.RevisionCheckedDraftMutation;
 import com.jack.bytejudge.problem.artifact.application.result.ArtifactChange;
 import com.jack.bytejudge.problem.artifact.application.result.ArtifactDeletion;
 import com.jack.bytejudge.problem.artifact.application.result.ArtifactReorder;
@@ -48,8 +49,10 @@ class ArtifactMaintenanceServiceTest {
     private final FakeSeam drafts = new FakeSeam(events);
     private final RecordingAudit audit = new RecordingAudit(events);
     private final RecordingInvalidator invalidator = new RecordingInvalidator(events);
+    private final RevisionCheckedDraftMutation mutations = new DefaultRevisionCheckedDraftMutation(
+            drafts, unitOfWork, invalidator, audit);
     private final ArtifactMaintenanceService service = new ArtifactMaintenanceService(store,
-            manifests, drafts, audit, unitOfWork, invalidator);
+            manifests, mutations, audit);
 
     @Test
     void replacementStoresOutsideTheTransactionThenKeepsTheSlotAndAdvances() {
@@ -57,7 +60,7 @@ class ArtifactMaintenanceServiceTest {
 
         assertThat(store.seenInTransaction).isFalse();
         assertThat(events).containsExactly("store", "lock", "find", "updateContent", "advance",
-                "invalidate", "audit");
+                "invalidate:ARTIFACT_REPLACE", "audit");
         assertThat(change).isEqualTo(new ArtifactChange(42L, DIGEST, CONTENT.length, "new.in",
                 ArtifactKind.SAMPLE_INPUT, 1, 5, 4L));
         assertThat(manifests.updatedDigest).isEqualTo(DIGEST);
@@ -115,8 +118,8 @@ class ArtifactMaintenanceServiceTest {
                 "admin", "request-1"));
 
         assertThat(store.calls).isZero();
-        assertThat(events).containsExactly("lock", "find", "deleteLive", "advance", "invalidate",
-                "audit");
+        assertThat(events).containsExactly("lock", "find", "deleteLive", "advance",
+                "invalidate:ARTIFACT_DELETE", "audit");
         assertThat(deletion).isEqualTo(new ArtifactDeletion(42L, 4L));
         assertThat(manifests.deletedId).isEqualTo(42L);
         assertThat(audit.entries).singleElement()
@@ -134,7 +137,7 @@ class ArtifactMaintenanceServiceTest {
                 9L, "admin", "request-1"));
 
         assertThat(events).containsExactly("lock", "find", "updateDisplayOrder", "find",
-                "updateDisplayOrder", "advance", "invalidate", "audit", "list");
+                "updateDisplayOrder", "advance", "invalidate:ARTIFACT_ORDER", "audit", "list");
         assertThat(reorder.revision()).isEqualTo(4L);
         assertThat(reorder.artifacts()).isEqualTo(manifests.manifests);
         assertThat(manifests.displayOrders).containsExactly(0, 9);
@@ -355,7 +358,7 @@ class ArtifactMaintenanceServiceTest {
         @Override
         public void invalidateDraft(long problemId, long draftId, long operatorId,
                                     String operatorAccount, String requestId, String reason) {
-            events.add("invalidate");
+            events.add("invalidate:" + reason);
         }
     }
 }

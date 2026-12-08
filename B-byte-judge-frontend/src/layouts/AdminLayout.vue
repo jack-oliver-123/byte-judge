@@ -34,7 +34,7 @@ import {
   AlertDialogAction,
 } from '@/components/ui/alert-dialog'
 import { useAuthStore } from '@/stores/auth'
-import { editingLeaveState } from '@/lib/editing-guard'
+import { provideEditingLeaveState } from '@/lib/editing-guard'
 
 const route = useRoute()
 const router = useRouter()
@@ -43,6 +43,7 @@ const account = computed(() => auth.identity?.account ?? '管理员')
 const mobileNav = ref(false)
 const logoutOpen = ref(false)
 const loggingOut = ref(false)
+const editingLeaveState = provideEditingLeaveState()
 const busyWarning = computed(() => editingLeaveState.value === 'busy')
 
 async function logout() {

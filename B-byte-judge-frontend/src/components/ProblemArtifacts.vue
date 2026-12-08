@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { ArtifactManifest } from '@/types/api'
+import { artifactKindLabels } from '@/lib/problem-options'
 
 const props = defineProps<{
   artifacts: ArtifactManifest[]
@@ -27,12 +28,6 @@ const emit = defineEmits<{
   refresh: []
 }>()
 
-const kindLabels: Record<ArtifactKind, string> = {
-  SAMPLE_INPUT: '样例输入',
-  SAMPLE_OUTPUT: '样例期望输出',
-  HIDDEN_INPUT: '隐藏输入',
-  HIDDEN_OUTPUT: '隐藏期望输出',
-}
 const kind = ref<ArtifactKind>('SAMPLE_INPUT')
 const caseOrder = ref<string | number>(1)
 const displayOrder = ref<string | number>(0)
@@ -102,7 +97,11 @@ watch(
             <Select v-model="kind" :disabled="disabled">
               <SelectTrigger id="artifact-kind" class="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem v-for="(label, value) in kindLabels" :key="value" :value="value">
+                <SelectItem
+                  v-for="(label, value) in artifactKindLabels"
+                  :key="value"
+                  :value="value"
+                >
                   {{ label }}
                 </SelectItem>
               </SelectContent>
@@ -169,7 +168,7 @@ watch(
           class="py-2 text-sm wrap-anywhere"
         >
           <p>
-            {{ kindLabels[artifact.kind as ArtifactKind] ?? artifact.kind }} · 第
+            {{ artifactKindLabels[artifact.kind as ArtifactKind] ?? artifact.kind }} · 第
             {{ artifact.caseOrder }} 组 · {{ artifact.fileName }} · {{ artifact.byteSize }} 字节 ·
             展示顺序 {{ artifact.displayOrder }}
           </p>

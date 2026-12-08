@@ -18,11 +18,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SessionContractTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int IDLE_SECONDS = 30;
-    private static AuthenticationFlowTest.AuthenticationSystem system;
+    private static AuthenticationFlowSupport system;
 
     @BeforeAll
     static void startSystem() throws Exception {
-        system = new AuthenticationFlowTest.AuthenticationSystem(
+        system = new AuthenticationFlowSupport(
                 Map.of("SPRING_SESSION_TIMEOUT", IDLE_SECONDS + "s"), 1);
         system.start();
     }
@@ -74,7 +74,7 @@ class SessionContractTest {
                 .as("stopping activity must let the renewed session expire").isEqualTo(401);
     }
 
-    private static AuthenticationFlowTest.AuthenticationSystem.Browser login() throws Exception {
+    private static AuthenticationFlowSupport.Browser login() throws Exception {
         var browser = system.newBrowser();
         var result = system.login(browser, system.csrf(browser), system.administrator);
         assertThat(result.response().statusCode()).as(result.response().body()).isEqualTo(200);

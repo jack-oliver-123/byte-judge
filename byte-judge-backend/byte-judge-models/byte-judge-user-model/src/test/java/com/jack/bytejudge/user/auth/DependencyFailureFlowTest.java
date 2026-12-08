@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class DependencyFailureFlowTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static AuthenticationFlowTest.AuthenticationSystem system;
+    private static AuthenticationFlowSupport system;
 
     @BeforeAll
     static void startSystem() throws Exception {
@@ -35,7 +35,7 @@ class DependencyFailureFlowTest {
         // a connection-refused path is exercised without registering a fake Nacos instance.
         String simpleDiscovery = "{\"spring\":{\"cloud\":{\"discovery\":{\"client\":{\"simple\":{\"instances\":"
                 + "{\"byte-judge-problem-model\":[{\"uri\":\"http://127.0.0.1:" + deadDownstreamPort + "\"}]}}}}}}}";
-        system = new AuthenticationFlowTest.AuthenticationSystem(Map.of(
+        system = new AuthenticationFlowSupport(Map.of(
                 "SPRING_DATA_REDIS_CONNECT_TIMEOUT", "1s",
                 "SPRING_DATA_REDIS_TIMEOUT", "1s",
                 "SPRING_APPLICATION_JSON", simpleDiscovery));
@@ -184,7 +184,7 @@ class DependencyFailureFlowTest {
         var limited = system.newBrowserAt("127.0.0.4");
         var limitedCsrf = system.csrf(limited);
         String account = "rate_" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-        var wrong = new AuthenticationFlowTest.AuthenticationSystem.FixtureUser(
+        var wrong = new AuthenticationFlowSupport.FixtureUser(
                 account, "wrong-secret", "user", "normal");
         HttpResponse<String> last = null;
         for (int attempt = 1; attempt <= 11; attempt++) {
