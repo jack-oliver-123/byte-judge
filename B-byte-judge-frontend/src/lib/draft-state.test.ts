@@ -55,6 +55,7 @@ describe('draft status and controls', () => {
   const cases: [Partial<DraftSignals>, DraftViewState['kind'], string, boolean, boolean][] = [
     [{ saving: true }, 'saving', '正在保存到服务器…', true, false],
     [{ uploading: true }, 'uploading', '正在读取或上传测试数据…', true, false],
+    [{ maintaining: true }, 'maintaining', '正在维护测试数据…', true, false],
     [{ pending: true }, 'pending', '保存结果待确认，正在等待先读取服务器内容', true, false],
     [
       { authLost: true },
@@ -97,6 +98,8 @@ describe('draft status and controls', () => {
 describe('draft status precedence', () => {
   const cases: [Partial<DraftSignals>, DraftViewState['kind']][] = [
     [{ saving: true, uploading: true }, 'saving'],
+    [{ uploading: true, maintaining: true }, 'uploading'],
+    [{ maintaining: true, pending: true }, 'maintaining'],
     [{ uploading: true, pending: true }, 'uploading'],
     [{ pending: true, authLost: true }, 'pending'],
     [{ authLost: true, conflict: true }, 'auth-lost'],
@@ -121,6 +124,7 @@ describe('control restrictions with overlapping signals', () => {
     [{ conflict: true, restore: true }, true, false],
     [{ stopped: true, dirty: true }, false, false],
     [{ uploadPending: true, dirty: true }, true, false],
+    [{ maintenancePending: true, dirty: true }, true, false],
     [{ detailRevision: null }, false, false],
     [{ restoredRevision: 2, dirty: true }, false, false],
     [{ restoredRevision: 3, dirty: true }, false, true],

@@ -45,6 +45,25 @@ export interface ArtifactManifest {
   contentDigest: string
 }
 
+export interface ArtifactChangeReceipt extends ArtifactManifest {
+  revision: number
+}
+
+export interface ArtifactDeletionReceipt {
+  artifactId: string
+  revision: number
+}
+
+export interface ArtifactReorderReceipt {
+  artifacts: ArtifactManifest[]
+  revision: number
+}
+
+export interface ArtifactOrderItem {
+  artifactId: string
+  displayOrder: number
+}
+
 export interface ProblemDetail extends ProblemSummary {
   everPublished: boolean
   draftId: string

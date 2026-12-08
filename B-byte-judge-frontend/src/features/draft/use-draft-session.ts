@@ -37,6 +37,7 @@ import {
 } from '@/lib/problem-fields'
 
 import { useDraftUpload } from './use-draft-upload'
+import { useArtifactMaintenance } from './use-artifact-maintenance'
 
 interface DraftSessionAuth {
   readonly identity: AuthIdentity | null
@@ -135,6 +136,8 @@ export function useDraftSession(auth: DraftSessionAuth) {
     cached: cached.value,
     cacheBlocked: cacheBlocked.value,
     uploadPending: uploads.needsRefresh.value,
+    maintaining: maintenance.maintaining.value,
+    maintenancePending: maintenance.needsRefresh.value,
     detailRevision: detail.value?.revision ?? null,
     restoredRevision: restoredRevision.value,
   }))
@@ -148,6 +151,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
     Object.assign(form, formFromFields(value))
     baseline.value = formSignature(form)
     uploads.clearMessage()
+    maintenance.clearMessage()
     conflict.value = null
     restore.value = null
     pending.value = null
@@ -187,6 +191,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
     loading.value = true
     detail.value = null
     uploads.reset()
+    maintenance.reset()
     saving.value = false
     verifying.value = false
     stopped.value = false
@@ -553,6 +558,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
     baseline.value = baselineAfterMerge(synced, form, installed)
     restoredRevision.value = null
     uploads.clearMessage()
+    maintenance.clearMessage()
     detail.value = server
     conflict.value = null
     stopped.value = false
@@ -569,6 +575,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
     baseline.value = formSignature(form)
     restoredRevision.value = null
     uploads.clearMessage()
+    maintenance.clearMessage()
     detail.value = server
     conflict.value = null
     stopped.value = false
@@ -586,7 +593,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
     return () => current === sequence && owner === auth.identity?.userId
   }
 
-  function adoptUploadDetail(result: ProblemDetail, previous: ProblemDetail) {
+  function adoptArtifactDetail(result: ProblemDetail, previous: ProblemDetail) {
     stopped.value = false
     const serverSignature = formSignature(formFromFields(result))
     if (serverSignature === baseline.value) {
@@ -615,14 +622,31 @@ export function useDraftSession(auth: DraftSessionAuth) {
     csrfExpired,
     cacheNow,
     beginRequest,
-    adoptDetail: adoptUploadDetail,
+    adoptDetail: adoptArtifactDetail,
     onLoginRequired: openLoginRequired,
     onStopped: () => {
       stopped.value = true
       copyFallback.value = true
     },
   })
-  const writing = computed(() => saving.value || uploads.uploading.value)
+  const maintenance = useArtifactMaintenance({
+    detail,
+    disabled: uploadDisabled,
+    saving,
+    authLost,
+    csrfExpired,
+    cacheNow,
+    beginRequest,
+    adoptDetail: adoptArtifactDetail,
+    onLoginRequired: openLoginRequired,
+    onStopped: () => {
+      stopped.value = true
+      copyFallback.value = true
+    },
+  })
+  const writing = computed(
+    () => saving.value || uploads.uploading.value || maintenance.maintaining.value,
+  )
   const hasUnsavedWork = computed(
     () =>
       !!(
@@ -630,7 +654,8 @@ export function useDraftSession(auth: DraftSessionAuth) {
         conflict.value ||
         pending.value ||
         restore.value ||
-        uploads.needsRefresh.value
+        uploads.needsRefresh.value ||
+        maintenance.needsRefresh.value
       ),
   )
   const shouldWarnBeforeUnload = computed(() => writing.value || hasUnsavedWork.value)
@@ -642,7 +667,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
   })
 
   function leaveConfirmation() {
-    if (uploads.needsRefresh.value) {
+    if (uploads.needsRefresh.value || maintenance.needsRefresh.value) {
       const lost = cacheFailure ? '修改也未能暂存到本标签页，离开会丢失当前输入。' : ''
       return `${dirty.value ? '修改尚未保存到服务器，' : ''}测试数据清单尚未确认。${lost}离开后重新进入此题将读取服务器清单。确认离开？`
     }
@@ -658,6 +683,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
       writing,
       pending,
       uploads.needsRefresh,
+      maintenance.needsRefresh,
       () => (restore.value ? 'restore' : conflict.value ? 'conflict' : 'normal'),
     ],
     () => {
@@ -677,6 +703,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
       detail.value = null
       Object.assign(form, emptyForm())
       uploads.reset()
+      maintenance.reset()
       verifying.value = false
       saving.value = false
       loading.value = false
@@ -744,6 +771,13 @@ export function useDraftSession(auth: DraftSessionAuth) {
       registeredId: uploads.registeredId,
       register: uploads.register,
       recheck: uploads.recheck,
+      maintaining: maintenance.maintaining,
+      maintenanceMessage: maintenance.message,
+      maintenancePending: maintenance.needsRefresh,
+      replace: maintenance.replace,
+      remove: maintenance.remove,
+      reorder: maintenance.reorder,
+      recheckMaintenance: maintenance.recheck,
     },
     navigation: {
       cacheNow,
