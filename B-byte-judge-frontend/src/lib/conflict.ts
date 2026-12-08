@@ -20,6 +20,14 @@ export function reconcile(
   return detail.revision > localRevision ? { kind: 'accepted', detail } : { kind: 'stale', detail }
 }
 
+export function reconcileCacheRevision(
+  localRevision: number,
+  detail: ProblemDetail,
+  expected: DraftIdentity,
+): ConflictOutcome {
+  return reconcile(localRevision, detail, expected)
+}
+
 export function formSignature(form: DraftForm): string {
   return JSON.stringify(fieldsFromForm(form).fields ?? form)
 }

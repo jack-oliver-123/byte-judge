@@ -25,3 +25,7 @@ export const artifactKindLabels: Record<ArtifactKind, string> = {
   HIDDEN_INPUT: '隐藏输入',
   HIDDEN_OUTPUT: '隐藏期望输出',
 }
+
+export function isArtifactKind(value: unknown): value is ArtifactKind {
+  return typeof value === 'string' && Object.hasOwn(artifactKindLabels, value)
+}

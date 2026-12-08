@@ -7,6 +7,7 @@ import {
   type DraftSignals,
   type DraftViewState,
 } from '@/lib/draft-state'
+
 function signalsFor(overrides: Partial<DraftSignals> = {}): DraftSignals {
   return {
     saving: false,
@@ -27,6 +28,29 @@ function signalsFor(overrides: Partial<DraftSignals> = {}): DraftSignals {
     ...overrides,
   }
 }
+
+// The predicates as they were written against the source signals, kept only as an oracle.
+function frozenFromSignals(signals: DraftSignals): boolean {
+  return (
+    signals.saving ||
+    signals.uploading ||
+    signals.pending ||
+    signals.uploadPending ||
+    signals.authLost ||
+    signals.restore
+  )
+}
+
+function uploadFromSignals(signals: DraftSignals): boolean {
+  return (
+    signals.detailRevision !== null &&
+    !frozenFromSignals(signals) &&
+    !signals.stopped &&
+    !signals.conflict &&
+    (signals.restoredRevision === null || signals.restoredRevision === signals.detailRevision)
+  )
+}
+
 describe('draft status and controls', () => {
   const cases: [Partial<DraftSignals>, DraftViewState['kind'], string, boolean, boolean][] = [
     [{ saving: true }, 'saving', '正在保存到服务器…', true, false],
@@ -62,14 +86,14 @@ describe('draft status and controls', () => {
     [{}, 'loading', '已读取服务器草稿', false, true],
   ]
   it.each(cases)('%j yields %s with %s', (overrides, kind, text, frozen, uploadAllowed) => {
-    const signals = signalsFor(overrides)
-    const state = toDraftViewState(signals)
+    const state = toDraftViewState(signalsFor(overrides))
     expect(state.kind).toBe(kind)
     expect(statusText(state)).toBe(text)
-    expect(isFrozen(signals)).toBe(frozen)
-    expect(canUpload(signals)).toBe(uploadAllowed)
+    expect(isFrozen(state)).toBe(frozen)
+    expect(canUpload(state)).toBe(uploadAllowed)
   })
 })
+
 describe('draft status precedence', () => {
   const cases: [Partial<DraftSignals>, DraftViewState['kind']][] = [
     [{ saving: true, uploading: true }, 'saving'],
@@ -91,6 +115,7 @@ describe('draft status precedence', () => {
     )
   })
 })
+
 describe('control restrictions with overlapping signals', () => {
   const cases: [Partial<DraftSignals>, boolean, boolean][] = [
     [{ conflict: true, restore: true }, true, false],
@@ -102,8 +127,44 @@ describe('control restrictions with overlapping signals', () => {
     [{ detailRevision: 0, restoredRevision: 0 }, false, true],
   ]
   it.each(cases)('%j gives frozen=%s and canUpload=%s', (overrides, frozen, uploadAllowed) => {
-    const signals = signalsFor(overrides)
-    expect(isFrozen(signals)).toBe(frozen)
-    expect(canUpload(signals)).toBe(uploadAllowed)
+    const state = toDraftViewState(signalsFor(overrides))
+    expect(isFrozen(state)).toBe(frozen)
+    expect(canUpload(state)).toBe(uploadAllowed)
+  })
+
+  it('projects all 73,728 signal combinations without disagreeing with the old predicates', () => {
+    const booleanKeys = [
+      'saving',
+      'uploading',
+      'pending',
+      'authLost',
+      'conflict',
+      'restore',
+      'stopped',
+      'dirty',
+      'saved',
+      'incompatible',
+      'cached',
+      'cacheBlocked',
+      'uploadPending',
+    ] as const
+    const revisions = [null, 3, 4] as const
+    let combinations = 0
+    for (let mask = 0; mask < 1 << booleanKeys.length; mask++) {
+      for (const detailRevision of revisions) {
+        for (const restoredRevision of revisions) {
+          const overrides = Object.fromEntries(
+            booleanKeys.map((key, index) => [key, Boolean(mask & (1 << index))]),
+          ) as Partial<DraftSignals>
+          const signals = signalsFor({ ...overrides, detailRevision, restoredRevision })
+          const state = toDraftViewState(signals)
+          expect(isFrozen(state)).toBe(frozenFromSignals(signals))
+          expect(canUpload(state)).toBe(uploadFromSignals(signals))
+          expect(isFrozen(state) && canUpload(state)).toBe(false)
+          combinations++
+        }
+      }
+    }
+    expect(combinations).toBe(73_728)
   })
 })

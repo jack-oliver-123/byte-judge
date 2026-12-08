@@ -126,7 +126,9 @@ let detailSequence = 0
 const pageDrafts = computed(() => rows.value.filter((row) => row.status === 'DRAFT').length)
 const pageDeleted = computed(() => rows.value.filter((row) => row.status === 'DELETED').length)
 const filtered = computed(() => Boolean(applied.title || applied.difficulty))
-const difficultyClass: Record<string, string> = { EASY: 'easy', MEDIUM: 'medium', HARD: 'hard' }
+const difficultyClass = Object.fromEntries(
+  Object.keys(difficultyLabels).map((difficulty) => [difficulty, difficulty.toLowerCase()]),
+)
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {

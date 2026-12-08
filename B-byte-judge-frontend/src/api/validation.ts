@@ -1,4 +1,5 @@
 import { request } from '@/api/http'
+import { isArtifactKind } from '@/lib/problem-options'
 import type {
   ValidationCaseListView,
   ValidationCaseResult,
@@ -11,12 +12,6 @@ import type {
 
 const roundStatuses: readonly string[] = ['RUNNING', 'PASSED', 'FAILED', 'INVALIDATED']
 const validationStatuses: readonly string[] = [...roundStatuses, 'UNVERIFIED']
-const artifactKinds: readonly string[] = [
-  'SAMPLE_INPUT',
-  'SAMPLE_OUTPUT',
-  'HIDDEN_INPUT',
-  'HIDDEN_OUTPUT',
-]
 const verdicts: readonly string[] = ['AC', 'WA', 'CE', 'TLE', 'MLE', 'OLE', 'RE', 'SE']
 
 function isRoundId(value: unknown): boolean {
@@ -71,7 +66,9 @@ function isValidationStatus(value: unknown): value is ValidationStatusDetail {
   if (status.status !== 'UNVERIFIED') return isValidationStart(status)
   return (
     (status.roundId === null || status.roundId === undefined) &&
-    (status.draftRevision === null || status.draftRevision === undefined || isRevision(status.draftRevision))
+    (status.draftRevision === null ||
+      status.draftRevision === undefined ||
+      isRevision(status.draftRevision))
   )
 }
 
@@ -92,8 +89,7 @@ function isValidationCase(value: unknown): value is ValidationCaseResult {
   return (
     !!item &&
     Number.isSafeInteger(item.caseNo) &&
-    typeof item.kind === 'string' &&
-    artifactKinds.includes(item.kind) &&
+    isArtifactKind(item.kind) &&
     Number.isSafeInteger(item.caseOrder) &&
     Number.isSafeInteger(item.displayOrder) &&
     typeof item.artifactDigest === 'string' &&

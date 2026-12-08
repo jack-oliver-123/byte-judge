@@ -2,6 +2,16 @@ import type { ApiEnvelope, CsrfToken } from '@/types/api'
 
 let csrf: Promise<CsrfToken> | null = null
 
+function isCsrfToken(value: unknown): value is CsrfToken {
+  const token = value as Partial<CsrfToken> | null
+  return (
+    !!token &&
+    typeof token === 'object' &&
+    typeof token.headerName === 'string' &&
+    typeof token.token === 'string'
+  )
+}
+
 export async function csrfHeader(force = false): Promise<Record<string, string>> {
   const token = await getCsrf(force)
   return { [token.headerName]: token.token }
@@ -9,7 +19,7 @@ export async function csrfHeader(force = false): Promise<Record<string, string>>
 
 export async function getCsrf(force = false): Promise<CsrfToken> {
   if (force || !csrf) {
-    const pending = request<CsrfToken>('/auth/csrf').catch((error) => {
+    const pending = request('/auth/csrf', {}, isCsrfToken).catch((error) => {
       if (csrf === pending) csrf = null
       throw error
     })
@@ -67,8 +77,8 @@ interface RequestOptions {
 
 export async function request<T>(
   path: string,
-  options: RequestOptions = {},
-  validate?: (value: unknown) => value is T,
+  options: RequestOptions,
+  validate: (value: unknown) => value is T,
 ): Promise<T> {
   const { body } = options
   const multipart = body instanceof FormData
@@ -84,9 +94,9 @@ export async function request<T>(
     signal: options.signal,
   })
 
-  let payload: Partial<ApiEnvelope<T>> | null = null
+  let payload: Partial<ApiEnvelope<unknown>> | null = null
   try {
-    payload = (await response.json()) as Partial<ApiEnvelope<T>>
+    payload = (await response.json()) as Partial<ApiEnvelope<unknown>>
     if (
       !payload ||
       typeof payload !== 'object' ||
@@ -116,8 +126,8 @@ export async function request<T>(
     )
   }
 
-  if (validate && !validate(payload.data)) {
+  if (!validate(payload.data)) {
     throw new InvalidPayloadError(response.status, payload.requestId ?? null)
   }
-  return payload.data as T
+  return payload.data
 }

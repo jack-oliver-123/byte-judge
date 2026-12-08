@@ -15,7 +15,13 @@ import {
   removeDraftCache,
   writeDraftCache,
 } from '@/lib/draft-cache'
-import { baselineAfterMerge, formSignature, reconcile } from '@/lib/conflict'
+import {
+  baselineAfterMerge,
+  formSignature,
+  reconcile,
+  reconcileCacheRevision,
+} from '@/lib/conflict'
+import { ApiCode, errorAction, hasApiCode } from '@/lib/error-action'
 import { canUpload, isFrozen, statusText, toDraftViewState } from '@/lib/draft-state'
 import type { EditingLeaveState } from '@/lib/editing-guard'
 import {
@@ -132,9 +138,10 @@ export function useDraftSession(auth: DraftSessionAuth) {
     detailRevision: detail.value?.revision ?? null,
     restoredRevision: restoredRevision.value,
   }))
-  const status = computed(() => statusText(toDraftViewState(signals.value)))
-  const frozen = computed(() => isFrozen(signals.value))
-  const uploadDisabled = computed(() => !canUpload(signals.value))
+  const viewState = computed(() => toDraftViewState(signals.value))
+  const status = computed(() => statusText(viewState.value))
+  const frozen = computed(() => isFrozen(viewState.value))
+  const uploadDisabled = computed(() => !canUpload(viewState.value))
 
   function install(value: ProblemDetail) {
     detail.value = value
@@ -151,15 +158,26 @@ export function useDraftSession(auth: DraftSessionAuth) {
   function describe(error: unknown) {
     if (!(error instanceof ApiError))
       return '无法确认服务器是否已保存。请保留当前输入，先重试确认服务器内容。'
-    const descriptions: Record<number, string> = {
-      40000: '服务器拒绝了字段内容，请检查输入后手动重试。',
-      40100: '登录已失效，已停止保存。请保留输入后重新登录。',
-      40300: '当前账号没有管理员权限，已停止保存。',
-      40301: '安全校验已失效，当前输入已保留。请重试保存。',
-      40400: '题目已不存在或不可编辑，已停止保存。',
-      40910: '服务器草稿已有新修订，已停止保存。当前输入已保留，请复制后对照服务器内容。',
+    const { kind, message } = errorAction(error)
+    const suffix = requestIdSuffix(error.requestId)
+    switch (kind) {
+      case 'bad-request':
+        return `${message}字段内容，请检查输入后手动重试。${suffix}`
+      case 'login-required':
+        return `${message}，已停止保存。请保留输入后重新登录。${suffix}`
+      case 'forbidden':
+      case 'not-found':
+        return `${message}，已停止保存。${suffix}`
+      case 'csrf':
+        return `${message}，当前输入已保留。请重试保存。${suffix}`
+      case 'revision-conflict':
+        return `服务器${message}，已停止保存。当前输入已保留，请复制后对照服务器内容。${suffix}`
+      case 'case-limit':
+      case 'payload-too-large':
+        return `${message}${suffix}`
+      default:
+        return `请求未完成，请保留输入。${suffix}`
     }
-    return `${descriptions[error.code] ?? '请求未完成，请保留输入。'}${requestIdSuffix(error.requestId)}`
   }
 
   async function load(problemId: string) {
@@ -192,7 +210,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
       if (!(await auth.restore())) {
         if (current !== sequence) return
         authLost.value = true
-        throw new ApiError(401, 40100, null, '当前身份验证失败')
+        throw new ApiError(401, ApiCode.Unauthenticated, null, '当前身份验证失败')
       }
       if (current !== sequence || owner !== auth.identity?.userId) return
       const value = await getProblem(problemId)
@@ -224,13 +242,19 @@ export function useDraftSession(auth: DraftSessionAuth) {
           reviewed: value,
         }
       } else if (cached.kind === 'revision-changed') {
-        const fields = fieldsFromForm(cached.draft.form).fields
-        if (fields) openConflict(fields, cached.draft.revision, value)
-        else restore.value = { form: cached.draft.form, draft: cached.draft, reviewed: value }
+        const { draft } = cached
+        const outcome = reconcileCacheRevision(draft.revision, value, {
+          id: draft.problemId,
+          draftId: draft.draftId,
+        })
+        const fields = fieldsFromForm(draft.form).fields
+        if (fields && outcome.kind !== 'unknown')
+          openConflict(fields, draft.revision, outcome.detail)
+        else restore.value = { form: draft.form, draft, reviewed: value }
       }
     } catch (error) {
       if (current === sequence) {
-        if (error instanceof ApiError && error.code === 40100) {
+        if (hasApiCode(error, ApiCode.Unauthenticated)) {
           authLost.value = true
           message.value = '登录已失效，无法读取草稿。请重新登录后返回本页。'
         } else {
@@ -364,7 +388,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
       const outcome = reconcile(previous.revision, draftConflictDetail(error), previous)
       if (outcome.kind !== 'unknown') {
         openConflict(value, previous.revision, outcome.detail)
-      } else if (error instanceof ApiError && error.code === 40100) {
+      } else if (hasApiCode(error, ApiCode.Unauthenticated)) {
         openLoginRequired(error.requestId)
       } else if (failure.kind === 'csrf') {
         clearCsrf()
@@ -381,9 +405,8 @@ export function useDraftSession(auth: DraftSessionAuth) {
           message.value = `安全校验已失效，且暂时无法更新安全凭据。当前输入已保留，请稍后手动重试保存。${request}`
         }
       } else if (
-        error instanceof ApiError &&
         failure.kind === 'rejected' &&
-        (error.code === 40300 || error.code === 40400)
+        hasApiCode(error, ApiCode.Forbidden, ApiCode.NotFound)
       ) {
         clearCsrf()
         stopped.value = true
@@ -494,12 +517,12 @@ export function useDraftSession(auth: DraftSessionAuth) {
     } catch (error) {
       if (current !== sequence || owner !== auth.identity?.userId || !pending.value) return
       stopped.value = true
-      if (error instanceof ApiError && error.code === 40100) {
+      if (hasApiCode(error, ApiCode.Unauthenticated)) {
         authLost.value = true
         message.value = `登录已失效，无法确认保存结果。${
           cacheBlocked.value ? '请先复制全部字段，' : '输入已暂存，'
         }重新登录后返回本页继续确认。${requestIdSuffix(requestId)}`
-      } else if (error instanceof ApiError && (error.code === 40300 || error.code === 40400)) {
+      } else if (hasApiCode(error, ApiCode.Forbidden, ApiCode.NotFound)) {
         message.value = `${describe(error)} 保存结果仍待确认，请复制需要保留的内容。`
       } else {
         message.value = `保存结果仍待确认：暂时无法读取服务器内容。当前输入已保留，编辑和保存已暂停；可重新确认结果、复制全部字段或经提醒离开。${requestIdSuffix(requestId)}`

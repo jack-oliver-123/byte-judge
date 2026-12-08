@@ -16,8 +16,16 @@ export interface DraftSignals {
   restoredRevision: number | null
 }
 
-// Status text has a display priority. The control rules use the independent signals below.
-export type DraftViewState =
+// Control decisions and status text both read from this single projection. These revision
+// fields are independent of the status branch: a restored draft may be saving or conflicting.
+interface DraftControlData {
+  uploadPending: boolean
+  detailRevision: number | null
+  restoredRevision: number | null
+}
+
+// Status text has a display priority. The control rules use the independent data on each variant.
+export type DraftViewState = (
   | { kind: 'loading' }
   | { kind: 'saved' }
   | { kind: 'dirty'; cached: boolean; cacheBlocked: boolean }
@@ -25,26 +33,38 @@ export type DraftViewState =
   | { kind: 'uploading' }
   | { kind: 'pending' }
   | { kind: 'auth-lost' }
-  | { kind: 'conflict' }
+  | { kind: 'conflict'; restorePending: boolean }
   | { kind: 'restoring' }
   | { kind: 'stopped' }
   | { kind: 'incompatible' }
+) &
+  DraftControlData
 
 // The order below is the precedence the view already used: later flags only decide the
 // status text when no earlier flag is set, so saving stays visible while a conflict waits.
 export function toDraftViewState(signals: DraftSignals): DraftViewState {
-  if (signals.saving) return { kind: 'saving' }
-  if (signals.uploading) return { kind: 'uploading' }
-  if (signals.pending) return { kind: 'pending' }
-  if (signals.authLost) return { kind: 'auth-lost' }
-  if (signals.conflict) return { kind: 'conflict' }
-  if (signals.restore) return { kind: 'restoring' }
-  if (signals.stopped) return { kind: 'stopped' }
+  const control: DraftControlData = {
+    uploadPending: signals.uploadPending,
+    detailRevision: signals.detailRevision,
+    restoredRevision: signals.restoredRevision,
+  }
+  if (signals.saving) return { kind: 'saving', ...control }
+  if (signals.uploading) return { kind: 'uploading', ...control }
+  if (signals.pending) return { kind: 'pending', ...control }
+  if (signals.authLost) return { kind: 'auth-lost', ...control }
+  if (signals.conflict) return { kind: 'conflict', restorePending: signals.restore, ...control }
+  if (signals.restore) return { kind: 'restoring', ...control }
+  if (signals.stopped) return { kind: 'stopped', ...control }
   if (signals.dirty)
-    return { kind: 'dirty', cached: signals.cached, cacheBlocked: signals.cacheBlocked }
-  if (signals.saved) return { kind: 'saved' }
-  if (signals.incompatible) return { kind: 'incompatible' }
-  return { kind: 'loading' }
+    return {
+      kind: 'dirty',
+      cached: signals.cached,
+      cacheBlocked: signals.cacheBlocked,
+      ...control,
+    }
+  if (signals.saved) return { kind: 'saved', ...control }
+  if (signals.incompatible) return { kind: 'incompatible', ...control }
+  return { kind: 'loading', ...control }
 }
 
 export function statusText(state: DraftViewState): string {
@@ -76,23 +96,24 @@ export function statusText(state: DraftViewState): string {
   }
 }
 
-export function isFrozen(signals: DraftSignals): boolean {
+export function isFrozen(state: DraftViewState): boolean {
   return (
-    signals.saving ||
-    signals.uploading ||
-    signals.pending ||
-    signals.uploadPending ||
-    signals.authLost ||
-    signals.restore
+    state.uploadPending ||
+    state.kind === 'saving' ||
+    state.kind === 'uploading' ||
+    state.kind === 'pending' ||
+    state.kind === 'auth-lost' ||
+    state.kind === 'restoring' ||
+    (state.kind === 'conflict' && state.restorePending)
   )
 }
 
-export function canUpload(signals: DraftSignals): boolean {
+export function canUpload(state: DraftViewState): boolean {
   return (
-    signals.detailRevision !== null &&
-    !isFrozen(signals) &&
-    !signals.stopped &&
-    !signals.conflict &&
-    (signals.restoredRevision === null || signals.restoredRevision === signals.detailRevision)
+    state.detailRevision !== null &&
+    !isFrozen(state) &&
+    state.kind !== 'stopped' &&
+    state.kind !== 'conflict' &&
+    (state.restoredRevision === null || state.restoredRevision === state.detailRevision)
   )
 }

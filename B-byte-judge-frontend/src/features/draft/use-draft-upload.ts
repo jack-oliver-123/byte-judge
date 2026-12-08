@@ -2,6 +2,7 @@ import { computed, ref, shallowRef, type Ref } from 'vue'
 import { getProblem, uploadArtifact, type ArtifactUpload } from '@/api/problems'
 import { ApiError, clearCsrf, csrfHeader, requestIdSuffix, writeFailure } from '@/api/http'
 import { reconcile } from '@/lib/conflict'
+import { ApiCode, errorAction, hasApiCode } from '@/lib/error-action'
 import type { ArtifactUploadReceipt } from '@/api/problem-payload'
 import type { ProblemDetail } from '@/types/api'
 
@@ -80,7 +81,7 @@ export function useDraftUpload({
       const failure = writeFailure(error)
       const requestId = error instanceof ApiError ? error.requestId : null
       const request = requestIdSuffix(requestId)
-      if (error instanceof ApiError && error.code === 40100) {
+      if (hasApiCode(error, ApiCode.Unauthenticated)) {
         onLoginRequired(requestId)
         uploadMessage.value = `登录已失效。请重新登录后再上传文件。${request}`
       } else if (failure.kind === 'csrf') {
@@ -93,29 +94,25 @@ export function useDraftUpload({
           uploadMessage.value = `安全凭据已更新，请手动再次上传。${request}`
         } catch (refreshError) {
           if (!active()) return
-          if (refreshError instanceof ApiError && refreshError.code === 40100)
+          if (hasApiCode(refreshError, ApiCode.Unauthenticated))
             onLoginRequired(refreshError.requestId)
           uploadMessage.value = `暂时无法更新安全凭据，请稍后手动重试上传。${request}`
         }
       } else if (
         failure.kind === 'rejected' &&
-        (failure.error.code === 40300 || failure.error.code === 40400)
+        hasApiCode(failure.error, ApiCode.Forbidden, ApiCode.NotFound)
       ) {
         onStopped()
-        uploadMessage.value =
-          failure.error.code === 40300
-            ? `当前账号没有管理员权限，已停止上传。${request}`
-            : `题目已不存在或不可编辑，已停止上传。${request}`
+        uploadMessage.value = `${errorAction(failure.error).message}，已停止上传。${request}`
       } else if (!sent) {
         uploadMessage.value = `未能获取安全凭据，请稍后手动重试上传。${request}`
       } else if (failure.kind === 'rejected') {
-        if (failure.error.code === 40910 || failure.error.code === 40000) {
-          const outcome = failure.error.code === 40910 ? 'stale' : 'rejected'
+        const action = errorAction(failure.error)
+        if (action.kind === 'revision-conflict' || action.kind === 'bad-request') {
+          const outcome = action.kind === 'revision-conflict' ? 'stale' : 'rejected'
           uploadPending.value = { slot, outcome, receipt: null, requestId }
-        } else if (failure.error.code === 41300) {
-          uploadMessage.value = `单个文件不得超过 1 MiB。${request}`
-        } else if (failure.error.code === 40001) {
-          uploadMessage.value = `样例与隐藏数据已满 20 组，仍可补齐已有组的另一侧。${request}`
+        } else if (action.kind === 'payload-too-large' || action.kind === 'case-limit') {
+          uploadMessage.value = `${action.message}${request}`
         } else {
           uploadMessage.value = `服务器拒绝登记，请检查文件后手动重试。${request}`
         }
@@ -178,12 +175,12 @@ export function useDraftUpload({
       }
     } catch (error) {
       if (!active()) return
-      if (error instanceof ApiError && error.code === 40100) {
+      if (hasApiCode(error, ApiCode.Unauthenticated)) {
         onLoginRequired(error.requestId)
         uploadMessage.value = `${status}。登录已失效，请重新登录后查看清单。${request}`
-      } else if (error instanceof ApiError && (error.code === 40300 || error.code === 40400)) {
+      } else if (hasApiCode(error, ApiCode.Forbidden, ApiCode.NotFound)) {
         onStopped()
-        const reason = error.code === 40300 ? '当前账号没有管理员权限' : '题目已不存在或不可编辑'
+        const reason = errorAction(error).message
         uploadMessage.value = `${status}。${reason}，暂时无法确认清单。${request}`
       } else {
         uploadMessage.value = `${status}。暂时无法确认最新清单，请重新读取测试数据清单。${request}`

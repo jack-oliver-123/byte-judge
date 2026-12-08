@@ -1,7 +1,63 @@
-import type { ArtifactManifest, ProblemDetail } from '@/types/api'
+import type { ArtifactManifest, ProblemDetail, ProblemPage, ProblemSummary } from '@/types/api'
 import { isProblemDifficulty } from '@/lib/problem-options'
 
+type ProblemIdentity = Pick<ProblemSummary, 'id' | 'problemNo' | 'revision'>
+
+export type CreateProblemResult = ProblemIdentity & { draftId: string }
+export type DeleteProblemResult = ProblemIdentity & { status: 'DELETED' }
 export type ArtifactUploadReceipt = Omit<ArtifactManifest, 'fileName'>
+
+function hasProblemIdentity(value: unknown): value is ProblemIdentity {
+  const problem = value as Partial<ProblemIdentity> | null
+  return (
+    !!problem &&
+    typeof problem === 'object' &&
+    typeof problem.id === 'string' &&
+    Number.isSafeInteger(problem.problemNo) &&
+    typeof problem.revision === 'number' &&
+    Number.isSafeInteger(problem.revision) &&
+    problem.revision >= 0
+  )
+}
+
+export function isCreateProblemResult(value: unknown): value is CreateProblemResult {
+  return hasProblemIdentity(value) && 'draftId' in value && typeof value.draftId === 'string'
+}
+
+export function isDeleteProblemResult(value: unknown): value is DeleteProblemResult {
+  return hasProblemIdentity(value) && 'status' in value && value.status === 'DELETED'
+}
+
+function isProblemSummary(value: unknown): value is ProblemSummary {
+  const problem = value as Partial<ProblemSummary> | null
+  return (
+    !!problem &&
+    hasProblemIdentity(value) &&
+    typeof problem.title === 'string' &&
+    (problem.difficulty === null || isProblemDifficulty(problem.difficulty)) &&
+    (problem.status === 'DRAFT' || problem.status === 'DELETED') &&
+    (problem.createdAt === null || typeof problem.createdAt === 'string') &&
+    (problem.updatedAt === null || typeof problem.updatedAt === 'string')
+  )
+}
+
+export function isProblemPage(value: unknown): value is ProblemPage {
+  const page = value as Partial<ProblemPage> | null
+  return (
+    !!page &&
+    Array.isArray(page.items) &&
+    page.items.every(isProblemSummary) &&
+    typeof page.total === 'number' &&
+    Number.isSafeInteger(page.total) &&
+    page.total >= 0 &&
+    typeof page.pageNum === 'number' &&
+    Number.isSafeInteger(page.pageNum) &&
+    page.pageNum > 0 &&
+    typeof page.pageSize === 'number' &&
+    Number.isSafeInteger(page.pageSize) &&
+    page.pageSize > 0
+  )
+}
 
 function hasArtifactFields(value: unknown): value is ArtifactUploadReceipt {
   const artifact = value as Partial<ArtifactUploadReceipt> | null
@@ -35,12 +91,7 @@ export function isProblemDetail(value: unknown): value is ProblemDetail {
   const detail = value as Partial<ProblemDetail> | null
   return (
     !!detail &&
-    typeof detail === 'object' &&
-    typeof detail.id === 'string' &&
-    typeof detail.draftId === 'string' &&
-    Number.isSafeInteger(detail.problemNo) &&
-    Number.isSafeInteger(detail.revision) &&
-    detail.revision! >= 0 &&
+    isCreateProblemResult(value) &&
     typeof detail.title === 'string' &&
     ['statement', 'inputDescription', 'outputDescription'].every((key) => {
       const field = detail[key as 'statement']

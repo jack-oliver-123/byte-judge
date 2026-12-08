@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { baselineAfterMerge, formSignature, reconcile } from '@/lib/conflict'
+import {
+  baselineAfterMerge,
+  formSignature,
+  reconcile,
+  reconcileCacheRevision,
+} from '@/lib/conflict'
 import { emptyForm, fieldsFromForm, type DraftForm } from '@/lib/problem-fields'
 import type { ProblemDetail } from '@/types/api'
 
@@ -98,5 +103,24 @@ describe('baselineAfterMerge', () => {
     expect(fieldsFromForm(invalid).fields).toBeNull()
     expect(baselineAfterMerge(true, invalid, form())).toBe(JSON.stringify(invalid))
     expect(baselineAfterMerge(false, invalid, form())).toBe(formSignature(form()))
+  })
+})
+
+describe('reconcileCacheRevision', () => {
+  it('shares the reconcile judge for a stale cache mount', () => {
+    const server = detail({ revision: 5 })
+    expect(reconcileCacheRevision(4, server, identity)).toEqual({
+      kind: 'accepted',
+      detail: server,
+    })
+    expect(reconcileCacheRevision(5, server, identity)).toEqual({ kind: 'stale', detail: server })
+  })
+
+  it('rejects a cache mount whose server detail has another identity', () => {
+    expect(
+      reconcileCacheRevision(4, detail({ revision: 5, draftId: 'draft-2' }), identity),
+    ).toEqual({
+      kind: 'unknown',
+    })
   })
 })

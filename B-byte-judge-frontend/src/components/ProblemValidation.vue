@@ -12,7 +12,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { ApiError, clearCsrf, csrfHeader, writeFailure } from '@/api/http'
+import { ApiError, clearCsrf, csrfHeader, requestIdSuffix, writeFailure } from '@/api/http'
+import { ApiCode, errorAction, hasApiCode } from '@/lib/error-action'
+import { artifactKindLabels } from '@/lib/problem-options'
+import { formatShanghaiDateTime } from '@/lib/shanghai-time'
 import {
   getLatestValidation,
   getValidationCases,
@@ -22,7 +25,6 @@ import {
 import type {
   ValidationCaseResult,
   ValidationLanguage,
-  ValidationRoundStatus,
   ValidationStatus,
   ValidationStatusDetail,
   ValidationVerdict,
@@ -54,12 +56,6 @@ const statusIcons = {
   FAILED: XCircle,
   INVALIDATED: AlertCircle,
 }
-const kindLabels: Record<string, string> = {
-  SAMPLE_INPUT: '样例输入',
-  SAMPLE_OUTPUT: '样例期望输出',
-  HIDDEN_INPUT: '隐藏输入',
-  HIDDEN_OUTPUT: '隐藏期望输出',
-}
 const verdictLabels: Record<ValidationVerdict, string> = {
   AC: '答案正确',
   WA: '答案错误',
@@ -72,7 +68,6 @@ const verdictLabels: Record<ValidationVerdict, string> = {
 }
 
 const language: ValidationLanguage = 'JAVA_21'
-const roundStatuses: ValidationRoundStatus[] = ['RUNNING', 'PASSED', 'FAILED', 'INVALIDATED']
 const latest = ref<ValidationStatusDetail | null>(null)
 const cases = ref<ValidationCaseResult[]>([])
 const casesLoaded = ref(false)
@@ -98,22 +93,13 @@ const canStart = computed(
     !blocked.value &&
     !!props.environmentId,
 )
-const isInvalidated = computed(
-  () => invalidated.value || status.value === 'INVALIDATED',
-)
+const isInvalidated = computed(() => invalidated.value || status.value === 'INVALIDATED')
 
 function formatTime(value: string | null): string {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(date)
+  return formatShanghaiDateTime(date)
 }
 
 function stopPolling() {
@@ -131,7 +117,7 @@ function schedulePoll(current: number) {
 }
 
 function requestSuffix(error: unknown): string {
-  return error instanceof ApiError && error.requestId ? ` 请求编号：${error.requestId}` : ''
+  return requestIdSuffix(error instanceof ApiError ? error.requestId : null)
 }
 
 async function loadCases(roundId: string | number, signal: AbortSignal, current: number) {
@@ -146,7 +132,7 @@ async function loadCases(roundId: string | number, signal: AbortSignal, current:
     if (current !== sequence) return
     cases.value = []
     casesLoaded.value = false
-    if (error instanceof ApiError && error.code === 40100) {
+    if (hasApiCode(error, ApiCode.Unauthenticated)) {
       emit('login-required', error.requestId)
       message.value = `登录已失效，测试点结果未更新，请重新登录后返回本页。${requestSuffix(error)}`
     } else {
@@ -188,7 +174,7 @@ async function refreshStatus(current: number, silent = false) {
       message.value = '校验已发起，状态已更新。'
   } catch (error) {
     if (current !== sequence) return
-    if (error instanceof ApiError && error.code === 40100) {
+    if (hasApiCode(error, ApiCode.Unauthenticated)) {
       emit('login-required', error.requestId)
       message.value = `登录已失效，校验状态未更新，请重新登录后返回本页。${requestSuffix(error)}`
     } else {
@@ -212,33 +198,13 @@ async function start() {
     const headers = await csrfHeader()
     if (current !== sequence || revision !== props.revision) return
     sent = true
-    let round: Awaited<ReturnType<typeof startValidation>>
-    try {
-      round = await startValidation(
-        props.problemId,
-        {
-          language,
-          environmentId: props.environmentId,
-          expectedRevision: revision,
-        },
-        headers,
-      )
-    } catch (error) {
-      if (current === sequence && writeFailure(error).kind === 'unknown') {
-        message.value = `校验结果待确认：本次请求可能未生效，正在读取最新状态。${requestSuffix(error)}`
-        void refreshStatus(current, true)
-      }
-      throw error
-    }
-    if (current !== sequence || revision !== props.revision) return
-    if (
-      !round ||
-      (typeof round.roundId !== 'string' && typeof round.roundId !== 'number') ||
-      round.draftRevision !== revision ||
-      typeof round.contentDigest !== 'string' ||
-      !roundStatuses.includes(round.status)
+    const round = await startValidation(
+      props.problemId,
+      { language, environmentId: props.environmentId, expectedRevision: revision },
+      headers,
     )
-      throw new Error('校验响应格式异常')
+    if (current !== sequence || revision !== props.revision) return
+    if (round.draftRevision !== revision) throw new Error('校验响应修订号不匹配')
     // 只使用 D4 声明的四个返回字段，其余由 GET latest 填充。
     latest.value = {
       status: round.status,
@@ -261,7 +227,7 @@ async function start() {
     if (current !== sequence) return
     const failure = writeFailure(error)
     const suffix = requestSuffix(error)
-    if (error instanceof ApiError && error.code === 40100) {
+    if (hasApiCode(error, ApiCode.Unauthenticated)) {
       emit('login-required', error.requestId)
       message.value = `登录已失效，校验未发起。请重新登录后返回本页。${suffix}`
     } else if (failure.kind === 'csrf') {
@@ -272,24 +238,21 @@ async function start() {
         message.value = `安全凭据已更新，请手动再次发起校验。${suffix}`
       } catch (refreshError) {
         if (current !== sequence) return
-        if (refreshError instanceof ApiError && refreshError.code === 40100)
+        if (hasApiCode(refreshError, ApiCode.Unauthenticated))
           emit('login-required', refreshError.requestId)
         message.value = `暂时无法更新安全凭据，请稍后手动重试校验。${suffix}`
       }
-    } else if (error instanceof ApiError && error.code === 40910) {
+    } else if (hasApiCode(error, ApiCode.RevisionConflict)) {
       stale.value = true
       emit('revision-conflict', error.requestId)
-      message.value = `草稿已有新修订，本次校验未发起，请重新读取草稿后再校验。${suffix}`
+      message.value = `${errorAction(error).message}，本次校验未发起，请重新读取草稿后再校验。${suffix}`
     } else if (failure.kind === 'rejected' && error instanceof ApiError) {
-      if (error.code === 40000) {
+      if (hasApiCode(error, ApiCode.BadRequest)) {
         message.value = `${error.message || '当前草稿不满足校验条件，请补齐后重试。'}${suffix}`
-      } else if (error.code === 40300) {
+      } else if (hasApiCode(error, ApiCode.Forbidden, ApiCode.NotFound)) {
         blocked.value = true
-        message.value = `当前账号没有管理员权限，已停止校验。${suffix}`
-      } else if (error.code === 40400) {
-        blocked.value = true
-        message.value = `题目已不存在或不可编辑，已停止校验。${suffix}`
-      } else if (error.code === 41300 || error.code === 40001 || error.message) {
+        message.value = `${errorAction(error).message}，已停止校验。${suffix}`
+      } else if (hasApiCode(error, ApiCode.PayloadTooLarge, ApiCode.CaseLimit) || error.message) {
         message.value = `${error.message}${suffix}`
       } else {
         message.value = `服务器拒绝了本次校验，请稍后重试。${suffix}`
@@ -418,7 +381,7 @@ onBeforeUnmount(() => {
         <TableBody>
           <TableRow v-for="item in cases" :key="item.caseNo">
             <TableCell>{{ item.caseNo }}</TableCell>
-            <TableCell>{{ kindLabels[item.kind] ?? item.kind }}</TableCell>
+            <TableCell>{{ artifactKindLabels[item.kind] ?? item.kind }}</TableCell>
             <TableCell>{{ item.caseOrder }}</TableCell>
             <TableCell>{{ item.displayOrder }}</TableCell>
             <TableCell>

@@ -1,5 +1,15 @@
-import { ApiError, request } from '@/api/http'
-import { isProblemDetail, isUploadReceipt, type ArtifactUploadReceipt } from '@/api/problem-payload'
+import { request } from '@/api/http'
+import {
+  isCreateProblemResult,
+  isDeleteProblemResult,
+  isProblemDetail,
+  isProblemPage,
+  isUploadReceipt,
+  type ArtifactUploadReceipt,
+  type CreateProblemResult,
+  type DeleteProblemResult,
+} from '@/api/problem-payload'
+import { ApiCode, hasApiCode } from '@/lib/error-action'
 import type { ProblemDetail, ProblemPage } from '@/types/api'
 
 export interface ProblemQuery {
@@ -10,12 +20,7 @@ export interface ProblemQuery {
   pageSize: number
 }
 
-export interface CreateProblemResult {
-  id: string
-  draftId: string
-  problemNo: number
-  revision: number
-}
+export type { CreateProblemResult } from '@/api/problem-payload'
 
 export function listProblems(query: ProblemQuery): Promise<ProblemPage> {
   const params = new URLSearchParams({
@@ -25,7 +30,7 @@ export function listProblems(query: ProblemQuery): Promise<ProblemPage> {
   if (query.title) params.set('title', query.title)
   if (query.difficulty) params.set('difficulty', query.difficulty)
   if (query.includeDeleted) params.set('includeDeleted', 'true')
-  return request<ProblemPage>(`/admin/problems?${params}`)
+  return request(`/admin/problems?${params}`, {}, isProblemPage)
 }
 
 export function getProblem(id: string, signal?: AbortSignal): Promise<ProblemDetail> {
@@ -60,9 +65,8 @@ export async function saveProblem(
 
 export function draftConflictDetail(error: unknown): ProblemDetail | null {
   if (
-    error instanceof ApiError &&
+    hasApiCode(error, ApiCode.RevisionConflict) &&
     error.status === 409 &&
-    error.code === 40910 &&
     isProblemDetail(error.data)
   ) {
     return error.data
@@ -102,20 +106,21 @@ export async function createProblem(
   title: string,
   headers: Record<string, string>,
 ): Promise<CreateProblemResult> {
-  return request<CreateProblemResult>('/admin/problems', {
-    method: 'POST',
-    body: { title },
-    headers,
-  })
+  return request(
+    '/admin/problems',
+    { method: 'POST', body: { title }, headers },
+    isCreateProblemResult,
+  )
 }
 
 export function deleteProblem(
   id: string,
   expectedRevision: number,
   headers: Record<string, string>,
-): Promise<unknown> {
-  return request(`/admin/problems/${id}?expectedRevision=${expectedRevision}`, {
-    method: 'DELETE',
-    headers,
-  })
+): Promise<DeleteProblemResult> {
+  return request(
+    `/admin/problems/${id}?expectedRevision=${expectedRevision}`,
+    { method: 'DELETE', headers },
+    isDeleteProblemResult,
+  )
 }

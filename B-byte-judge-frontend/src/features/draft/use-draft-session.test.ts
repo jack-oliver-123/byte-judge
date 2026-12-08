@@ -123,6 +123,53 @@ describe('draft session', () => {
     expect(history()).toEqual(['GET /api/v1/admin/problems/100'])
   })
 
+  it('routes a revision-changed cache mount through the shared reconcile judge', async () => {
+    const form = { ...formFromFields(draft), title: '本地暂存' }
+    writeDraftCache({
+      userId: identity.userId,
+      problemId: draft.id,
+      problemNo: draft.problemNo,
+      draftId: draft.draftId,
+      revision: 3,
+      form,
+      updatedAt: '',
+    })
+    const session = createSession()
+    const server = { ...draft, revision: 5, title: '服务器修改' }
+    fetcher.mockResolvedValueOnce(envelope(server))
+    await session.load(draft.id)
+
+    expect(session.review.conflict.value?.local).toMatchObject({ title: '本地暂存' })
+    expect(session.review.conflict.value?.localRevision).toBe(3)
+    expect(session.review.conflict.value?.server).toEqual(server)
+    expect(session.cache.restore.value).toBeNull()
+  })
+
+  it('keeps an invalid cache mount in restore instead of opening a conflict', async () => {
+    const form = { ...formFromFields(draft), title: '本地暂存' }
+    writeDraftCache({
+      userId: identity.userId,
+      problemId: draft.id,
+      problemNo: draft.problemNo,
+      draftId: draft.draftId,
+      revision: 3,
+      form,
+      updatedAt: '',
+    })
+    const stored = JSON.parse(storage.get(`byte-judge.draft.${identity.userId}.${draft.id}`)!) as {
+      form: { title: string }
+    }
+    stored.form.title = ''
+    storage.set(`byte-judge.draft.${identity.userId}.${draft.id}`, JSON.stringify(stored))
+    const session = createSession()
+    fetcher.mockResolvedValueOnce(envelope({ ...draft, revision: 5, title: '服务器修改' }))
+    await session.load(draft.id)
+
+    expect(session.review.conflict.value).toBeNull()
+    expect(session.cache.restore.value?.form.title).toBe('')
+    expect(session.cache.restore.value?.draft.revision).toBe(3)
+  })
+
   it('opens an explicit 409 only with valid detail from the same draft', async () => {
     const session = await openDraft()
     session.editor.form.title = '本地修改'
