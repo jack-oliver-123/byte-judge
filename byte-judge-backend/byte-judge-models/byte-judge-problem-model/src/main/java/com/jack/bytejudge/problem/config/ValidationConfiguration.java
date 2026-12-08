@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.incrementer.IdentifierGenerator;
 import com.jack.bytejudge.problem.admin.domain.repository.ProblemDraftRepository;
 import com.jack.bytejudge.problem.artifact.domain.repository.ArtifactManifestRepository;
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
+import com.jack.bytejudge.problem.program.domain.repository.DraftProgramRepository;
 import com.jack.bytejudge.problem.validation.application.ValidationInvalidationService;
 import com.jack.bytejudge.problem.validation.application.ValidationService;
 import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
@@ -50,11 +51,11 @@ public class ValidationConfiguration {
 
     @Bean
     ValidationService validationService(ProblemDraftRepository drafts,
-            ArtifactManifestRepository manifests, ValidationRoundRepository rounds,
-            ValidationExecutor executor, ValidationUnitOfWork unitOfWork, ProblemAudit audit,
-            IdentifierGenerator identifiers) {
-        return new ValidationService(drafts, manifests, rounds, executor, unitOfWork, audit,
-                identifiers);
+            ArtifactManifestRepository manifests, DraftProgramRepository programs,
+            ValidationRoundRepository rounds, ValidationExecutor executor,
+            ValidationUnitOfWork unitOfWork, ProblemAudit audit, IdentifierGenerator identifiers) {
+        return new ValidationService(drafts, manifests, programs, rounds, executor, unitOfWork,
+                audit, identifiers);
     }
 
     @Bean

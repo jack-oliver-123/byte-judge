@@ -2,6 +2,7 @@ package com.jack.bytejudge.problem.validation.domain.model;
 
 import com.jack.bytejudge.problem.admin.domain.model.DraftContent;
 import com.jack.bytejudge.problem.artifact.domain.model.ArtifactManifest;
+import com.jack.bytejudge.problem.program.domain.model.DraftProgram;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
@@ -21,8 +22,13 @@ import java.util.Map;
  * absent field are different documents), decimal integers and UTF-8 strings. The artifact list is
  * sorted by (kind, caseOrder, displayOrder, artifactId) and contains only the identity and size
  * facts from the frozen manifest; the file name is display metadata and is deliberately excluded.
- * Any failure while building or serialising the document is reported as unknown, never as an empty
- * list or a conditionally-equal document.
+ * The program list is sorted by language and carries the identity of the bytes being verified with,
+ * so editing, replacing or deleting the program changes the digest exactly as editing test data
+ * does; a program's row identifier is excluded because the digest describes content, and deleting
+ * a program then re-uploading the same bytes restores the same content.
+ *
+ * <p>Any failure while building or serialising the document is reported as unknown, never as an
+ * empty list or a conditionally-equal document.
  */
 public final class ValidationContentDigest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -31,6 +37,11 @@ public final class ValidationContentDigest {
                     .thenComparingInt(ArtifactManifest::caseOrder)
                     .thenComparingInt(ArtifactManifest::displayOrder)
                     .thenComparingLong(ArtifactManifest::id);
+    /** One program per language is the domain invariant; the digest tie-breaker keeps the
+     * canonical order total even if a caller ever hands over two entries for the same language. */
+    private static final Comparator<DraftProgram> PROGRAM_ORDER =
+            Comparator.comparing((DraftProgram program) -> program.language().name())
+                    .thenComparing(DraftProgram::contentDigest);
 
     private ValidationContentDigest() {}
 
@@ -42,8 +53,10 @@ public final class ValidationContentDigest {
     }
 
     public static String compute(DraftContent content, List<ArtifactManifest> artifacts,
-                                 String language, String environmentId) {
-        if (content == null || artifacts == null || language == null || environmentId == null) {
+                                 List<DraftProgram> programs, String language,
+                                 String environmentId) {
+        if (content == null || artifacts == null || programs == null || language == null
+                || environmentId == null) {
             throw new UnknownContentException("Validation input is incomplete.", null);
         }
         try {
@@ -69,6 +82,15 @@ public final class ValidationContentDigest {
                 sorted.add(entry);
             }
             document.put("artifacts", sorted);
+            List<Map<String, Object>> frozenPrograms = new ArrayList<>(programs.size());
+            for (DraftProgram program : new ArrayList<>(programs).stream().sorted(PROGRAM_ORDER).toList()) {
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("language", program.language().name());
+                entry.put("contentDigest", program.contentDigest());
+                entry.put("byteSize", program.byteSize());
+                frozenPrograms.add(entry);
+            }
+            document.put("programs", frozenPrograms);
             document.put("language", language);
             document.put("environmentId", environmentId);
 
