@@ -72,7 +72,8 @@ public final class ArtifactMaintenanceService {
 
         ArtifactStore.StoredArtifact stored = store.store(command.content());
 
-        return mutations.execute(draftWrite(command.problemId(), command.expectedRevision(),
+        return mutations.execute(new RevisionCheckedDraftMutation.Command(
+                command.problemId(), command.expectedRevision(),
                 command.operatorId(), command.operatorAccount(), command.requestId(),
                 "ARTIFACT_REPLACE", () -> ProblemAuditEntry.artifactReplaced(command.operatorId(),
                         command.operatorAccount(), command.problemId(), command.requestId())),
@@ -91,7 +92,8 @@ public final class ArtifactMaintenanceService {
     private ArtifactDeletion deleteOrThrow(DeleteArtifactCommand command) {
         ArtifactRules.validateExpectedRevision(command.expectedRevision());
 
-        return mutations.execute(draftWrite(command.problemId(), command.expectedRevision(),
+        return mutations.execute(new RevisionCheckedDraftMutation.Command(
+                command.problemId(), command.expectedRevision(),
                 command.operatorId(), command.operatorAccount(), command.requestId(),
                 "ARTIFACT_DELETE", () -> ProblemAuditEntry.artifactDeleted(command.operatorId(),
                         command.operatorAccount(), command.problemId(), command.requestId())),
@@ -108,7 +110,8 @@ public final class ArtifactMaintenanceService {
         ArtifactRules.validateExpectedRevision(command.expectedRevision());
         List<ReorderArtifactsCommand.Item> items = validatedItems(command.items());
 
-        return mutations.execute(draftWrite(command.problemId(), command.expectedRevision(),
+        return mutations.execute(new RevisionCheckedDraftMutation.Command(
+                command.problemId(), command.expectedRevision(),
                 command.operatorId(), command.operatorAccount(), command.requestId(),
                 "ARTIFACT_ORDER", () -> ProblemAuditEntry.artifactReordered(command.operatorId(),
                         command.operatorAccount(), command.problemId(), command.requestId())),
@@ -137,17 +140,6 @@ public final class ArtifactMaintenanceService {
     private ArtifactManifest requireLive(long draftId, long artifactId) {
         return manifests.findLiveById(draftId, artifactId)
                 .orElseThrow(ArtifactNotFoundException::new);
-    }
-
-    private static RevisionCheckedDraftMutation.Command draftWrite(long problemId,
-                                                                   long expectedRevision,
-                                                                   long operatorId,
-                                                                   String operatorAccount,
-                                                                   String requestId,
-                                                                   String invalidationReason,
-                                                                   java.util.function.Supplier<ProblemAuditEntry> successAudit) {
-        return new RevisionCheckedDraftMutation.Command(problemId, expectedRevision, operatorId,
-                operatorAccount, requestId, invalidationReason, successAudit);
     }
 
     /**
