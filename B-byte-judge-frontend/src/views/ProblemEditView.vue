@@ -65,7 +65,7 @@ const {
   replace: replaceArtifact,
   remove: deleteArtifact,
   reorder: reorderArtifacts,
-  recheckMaintenance: recheckMaintenance,
+  recheckMaintenance,
 } = session.artifacts
 const artifactMessage = computed(() =>
   [uploadMessage.value, maintenanceMessage.value].filter(Boolean).join(' '),
