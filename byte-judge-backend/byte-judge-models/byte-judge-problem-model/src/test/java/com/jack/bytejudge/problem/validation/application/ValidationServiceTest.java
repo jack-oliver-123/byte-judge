@@ -15,6 +15,8 @@ import com.jack.bytejudge.problem.artifact.domain.repository.ArtifactManifestRep
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEntry;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEvent;
+import com.jack.bytejudge.problem.program.domain.model.DraftProgram;
+import com.jack.bytejudge.problem.program.domain.repository.DraftProgramRepository;
 import com.jack.bytejudge.problem.validation.application.command.StartValidationCommand;
 import com.jack.bytejudge.problem.validation.application.result.StartedValidation;
 import com.jack.bytejudge.problem.validation.application.command.WriteValidationResultCommand;
@@ -26,9 +28,11 @@ import com.jack.bytejudge.problem.validation.application.port.ValidationRoundRep
 import com.jack.bytejudge.problem.validation.application.port.ValidationRoundRepository.NewValidationRound;
 import com.jack.bytejudge.problem.validation.application.port.ValidationUnitOfWork;
 import com.jack.bytejudge.problem.validation.domain.InvalidValidationResultException;
+import com.jack.bytejudge.problem.validation.domain.ValidationProgramMissingException;
 import com.jack.bytejudge.problem.validation.domain.ValidationVersionConflictException;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationCaseResult;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationContentDigest;
+import com.jack.bytejudge.problem.validation.domain.model.ValidationLanguage;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationRound;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationStatus;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationVerdict;
@@ -53,18 +57,20 @@ class ValidationServiceTest {
     private static final AdminActor ACTOR = new AdminActor(9L, "admin");
     private static final String ENV = "java-21-local";
     private static final String HASH = "a".repeat(64);
+    private static final String PROGRAM_DIGEST = "c".repeat(64);
 
     private final FakeDrafts drafts = new FakeDrafts();
     private final FakeManifests manifests = new FakeManifests();
+    private final FakePrograms programs = new FakePrograms();
     private final FakeRounds rounds = new FakeRounds();
     private final RecordingExecutor executor = new RecordingExecutor();
     private final RecordingAudit audit = new RecordingAudit();
-    private final ValidationService service = new ValidationService(drafts, manifests, rounds,
-            executor, new DirectUnitOfWork(), audit, new FixedIdentifiers(),
+    private final ValidationService service = new ValidationService(drafts, manifests, programs,
+            rounds, executor, new DirectUnitOfWork(), audit, new FixedIdentifiers(),
             Clock.fixed(NOW, ZoneOffset.UTC));
     private final FailingExecutor failingExecutor = new FailingExecutor();
-    private final ValidationService failingService = new ValidationService(drafts, manifests, rounds,
-            failingExecutor, new DirectUnitOfWork(), audit, new FixedIdentifiers(),
+    private final ValidationService failingService = new ValidationService(drafts, manifests,
+            programs, rounds, failingExecutor, new DirectUnitOfWork(), audit, new FixedIdentifiers(),
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
@@ -85,6 +91,8 @@ class ValidationServiceTest {
             assertThat(execution.draftRevision()).isEqualTo(3L);
             assertThat(execution.contentDigest()).isEqualTo(expectedDigest());
             assertThat(execution.artifacts()).hasSize(4);
+            assertThat(execution.programs()).singleElement().satisfies(program ->
+                    assertThat(program.contentDigest()).isEqualTo(PROGRAM_DIGEST));
         });
         assertThat(audit.entries).singleElement()
                 .extracting(ProblemAuditEntry::event).isEqualTo(ProblemAuditEvent.VALIDATION_START);
@@ -127,6 +135,37 @@ class ValidationServiceTest {
                 ACTOR, "r"))).isInstanceOf(DraftValidationException.class);
         assertThat(rounds.rounds).isEmpty();
         assertThat(executor.executions).isEmpty();
+    }
+
+    @Test
+    void aDraftWithoutTheLanguageProgramIsRejectedBeforeAnyRound() {
+        programs.live.clear();
+
+        assertThatThrownBy(this::start).isInstanceOf(ValidationProgramMissingException.class);
+
+        assertThat(rounds.rounds).isEmpty();
+        assertThat(executor.executions).isEmpty();
+        assertThat(audit.entries).singleElement().satisfies(entry -> {
+            assertThat(entry.event()).isEqualTo(ProblemAuditEvent.VALIDATION_START);
+            assertThat(entry.outcome()).isEqualTo(
+                    com.jack.bytejudge.problem.audit.domain.model.ProblemAuditOutcome.REJECTED);
+            assertThat(entry.reason()).isEqualTo("PROGRAM_MISSING");
+            assertThat(entry.problemId()).isEqualTo(11L);
+        });
+    }
+
+    @Test
+    void replacingTheProgramWhileRunningInvalidatesTheLateResult() {
+        long roundId = start().roundId();
+        programs.live.set(0, new DraftProgram(31L, 22L, ValidationLanguage.JAVA_21,
+                "d".repeat(64), 12L, "Validation.java"));
+        writeResult(roundId, "JAVA_21", ENV, null, verdicts(ValidationVerdict.AC));
+
+        assertThat(rounds.find(roundId).orElseThrow().status()).isEqualTo(ValidationStatus.INVALIDATED);
+        assertThat(rounds.verdicts).isEmpty();
+        assertThat(audit.entries).extracting(ProblemAuditEntry::event)
+                .containsExactly(ProblemAuditEvent.VALIDATION_START,
+                        ProblemAuditEvent.VALIDATION_RESULT_REJECTED);
     }
 
     @Test
@@ -297,7 +336,8 @@ class ValidationServiceTest {
     }
 
     private String expectedDigest() {
-        return ValidationContentDigest.compute(drafts.content, manifests.artifacts, "JAVA_21", ENV);
+        return ValidationContentDigest.compute(drafts.content, manifests.artifacts, programs.live,
+                "JAVA_21", ENV);
     }
 
     private static final class DirectUnitOfWork implements ValidationUnitOfWork {
@@ -400,6 +440,17 @@ class ValidationServiceTest {
         @Override public boolean updateContent(long draftId, long artifactId, String contentDigest, long byteSize, String fileName) { throw new UnsupportedOperationException(); }
         @Override public boolean deleteLive(long draftId, long artifactId) { throw new UnsupportedOperationException(); }
         @Override public boolean updateDisplayOrder(long draftId, long artifactId, int displayOrder) { throw new UnsupportedOperationException(); }
+    }
+
+    private static final class FakePrograms implements DraftProgramRepository {
+        private final List<DraftProgram> live = new ArrayList<>(List.of(new DraftProgram(31L, 22L,
+                ValidationLanguage.JAVA_21, PROGRAM_DIGEST, 12L, "Validation.java")));
+
+        @Override public List<DraftProgram> findByDraftId(long draftId) { return live; }
+        @Override public java.util.Optional<DraftProgram> find(long draftId, ValidationLanguage language) { return live.stream().filter(p -> p.language() == language).findFirst(); }
+        @Override public long insert(NewProgram program) { throw new UnsupportedOperationException(); }
+        @Override public boolean replaceContent(long draftId, ValidationLanguage language, String contentDigest, long byteSize, String fileName, long updatedById) { throw new UnsupportedOperationException(); }
+        @Override public boolean delete(long draftId, ValidationLanguage language) { throw new UnsupportedOperationException(); }
     }
 
     private static ArtifactManifest artifact(long id, ArtifactKind kind, int caseOrder, int displayOrder) {

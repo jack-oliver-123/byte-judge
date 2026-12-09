@@ -25,7 +25,11 @@ import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEntry;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEvent;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditOutcome;
+import com.jack.bytejudge.problem.program.application.ProgramCatalog;
+import com.jack.bytejudge.problem.program.domain.model.DraftProgram;
+import com.jack.bytejudge.problem.program.domain.repository.DraftProgramRepository;
 import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
+import com.jack.bytejudge.problem.validation.domain.model.ValidationLanguage;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -44,7 +48,7 @@ class DraftServiceTest {
     private final RecordingAudit audit = new RecordingAudit();
     private final RecordingInvalidator invalidator = new RecordingInvalidator();
     private final DraftService service = new DraftService(repository, audit, emptyCatalog(),
-            invalidator);
+            programCatalog(List.of()), invalidator);
 
     @Test
     void creationAllocatesTheProblemNumberAndAuditsInTheSameUseCase() {
@@ -210,6 +214,51 @@ class DraftServiceTest {
         return new ProblemDetailRecord(11L, 1000,
                 deleted ? ProblemStatus.DELETED : ProblemStatus.DRAFT, false, 7L, CREATED, draft,
                 deleted);
+    }
+
+    @Test
+    void theDetailCarriesProgramMetadataForTheDraft() {
+        DraftProgram program = new DraftProgram(31L, 22L, ValidationLanguage.JAVA_21,
+                "c".repeat(64), 12L, "Validation.java");
+        DraftService withPrograms = new DraftService(repository, audit, emptyCatalog(),
+                programCatalog(List.of(program)), invalidator);
+
+        ProblemDetail detail = withPrograms.detail(11L, ACTOR, "request-9");
+
+        assertThat(detail.programs()).containsExactly(program);
+        assertThat(detail.artifacts()).isEmpty();
+    }
+
+    private static ProgramCatalog programCatalog(List<DraftProgram> programs) {
+        return new ProgramCatalog(new DraftProgramRepository() {
+            @Override
+            public java.util.Optional<DraftProgram> find(long draftId, ValidationLanguage language) {
+                return programs.stream().filter(program -> program.language() == language)
+                        .findFirst();
+            }
+
+            @Override
+            public List<DraftProgram> findByDraftId(long draftId) {
+                return programs;
+            }
+
+            @Override
+            public long insert(NewProgram program) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public boolean replaceContent(long draftId, ValidationLanguage language,
+                                          String contentDigest, long byteSize, String fileName,
+                                          long updatedById) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public boolean delete(long draftId, ValidationLanguage language) {
+                throw new UnsupportedOperationException();
+            }
+        });
     }
 
     private static ArtifactCatalog emptyCatalog() {

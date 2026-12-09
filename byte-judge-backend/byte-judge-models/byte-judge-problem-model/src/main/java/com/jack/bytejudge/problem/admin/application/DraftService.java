@@ -16,6 +16,7 @@ import com.jack.bytejudge.problem.admin.domain.model.ProblemDraft;
 import com.jack.bytejudge.problem.admin.domain.model.ProblemStatus;
 import com.jack.bytejudge.problem.admin.domain.repository.ProblemDraftRepository;
 import com.jack.bytejudge.problem.artifact.application.ArtifactCatalog;
+import com.jack.bytejudge.problem.program.application.ProgramCatalog;
 import com.jack.bytejudge.problem.artifact.application.port.DraftArtifactSeam;
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
 import com.jack.bytejudge.problem.validation.application.port.DraftValidationInvalidator;
@@ -40,13 +41,15 @@ public class DraftService implements DraftArtifactSeam {
     private final ProblemDraftRepository drafts;
     private final ProblemAudit audit;
     private final ArtifactCatalog artifacts;
+    private final ProgramCatalog programs;
     private final DraftValidationInvalidator invalidator;
 
     public DraftService(ProblemDraftRepository drafts, ProblemAudit audit, ArtifactCatalog artifacts,
-                        DraftValidationInvalidator invalidator) {
+                        ProgramCatalog programs, DraftValidationInvalidator invalidator) {
         this.drafts = drafts;
         this.audit = audit;
         this.artifacts = artifacts;
+        this.programs = programs;
         this.invalidator = invalidator;
     }
 
@@ -195,6 +198,7 @@ public class DraftService implements DraftArtifactSeam {
         ProblemDraft draft = current.draft();
         return new ProblemDetail(current.problemId(), current.problemNo(), current.status(),
                 current.everPublished(), draft.revision(), draft.id(), draft.content(),
-                current.createdAt(), draft.updatedAt(), artifacts.listByProblemId(current.problemId()));
+                current.createdAt(), draft.updatedAt(), artifacts.listByProblemId(current.problemId()),
+                programs.listByDraftId(draft.id()));
     }
 }
