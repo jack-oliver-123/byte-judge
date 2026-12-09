@@ -83,9 +83,17 @@ import {
   listProblems,
   type ProblemQuery,
 } from '@/api/problems'
+import { publicationConflict, withdrawProblem } from '@/api/publication'
 import { ApiError, csrfHeader } from '@/api/http'
 import { difficultyLabels, displayDifficulty, isProblemDifficulty } from '@/lib/problem-options'
 import { maxProblemTitleLength, validateProblemTitle } from '@/lib/problem-fields'
+import {
+  deleteBlockedReason,
+  problemStatusTag,
+  publicationFailure,
+  withdrawBlockedReason,
+} from '@/lib/publication'
+import { hasPublishedHistory, rememberPublished } from '@/lib/publication-history'
 import { formatShanghaiDateTime, formatShanghaiTime } from '@/lib/shanghai-time'
 import type { ProblemDetail, ProblemStatus, ProblemSummary } from '@/types/api'
 
@@ -119,16 +127,14 @@ const detail = ref<ProblemDetail | null>(null)
 const detailError = ref('')
 const deleting = ref(false)
 const deleteOpen = ref(false)
+const withdrawing = ref(false)
+const withdrawOpen = ref(false)
 const syncedAt = ref('')
 let loadSequence = 0
 let detailSequence = 0
 
-const statusLabels: Record<ProblemStatus, string> = {
-  DRAFT: '草稿',
-  PUBLISHED: '已发布',
-  DELETED: '已删除',
-}
 const pageDrafts = computed(() => rows.value.filter((row) => row.status === 'DRAFT').length)
+const pagePublished = computed(() => rows.value.filter((row) => row.status === 'PUBLISHED').length)
 const pageDeleted = computed(() => rows.value.filter((row) => row.status === 'DELETED').length)
 const filtered = computed(() => Boolean(applied.title || applied.difficulty))
 const difficultyClass = Object.fromEntries(
@@ -180,6 +186,8 @@ async function load() {
     })
     if (sequence !== loadSequence) return
     rows.value = page.items
+    // 在服的行等价于「曾发布过」：记下来，这样它被下架后列表能标成「已下架」而不是草稿。
+    for (const row of page.items) if (row.status === 'PUBLISHED') rememberPublished(row.id)
     total.value = page.total
     loaded.value = true
     syncedAt.value = formatShanghaiTime(new Date())
@@ -259,6 +267,8 @@ async function openDetail(row: ProblemSummary) {
   try {
     const result = await getProblem(row.id)
     if (result.id !== row.id) throw new Error('题目详情加载失败，请稍后重试。')
+    // 详情接口带 everPublished，是列表行缺的那一项证据。
+    if (result.everPublished) rememberPublished(result.id)
     if (sequence === detailSequence) detail.value = result
   } catch (error) {
     if (sequence === detailSequence)
@@ -266,6 +276,16 @@ async function openDetail(row: ProblemSummary) {
   } finally {
     if (sequence === detailSequence) detailLoading.value = false
   }
+}
+
+function statusTag(status: ProblemStatus, everPublished = false) {
+  return problemStatusTag(status, everPublished)
+}
+
+// 列表行没有 everPublished：在服的行本身就是「曾发布」，下架后靠 lib/publication-history.ts
+// 里本次会话已读到的证据补标「已下架」，没有证据的行按接口原值显示为草稿。
+function rowStatusTag(row: ProblemSummary) {
+  return statusTag(row.status, row.status === 'PUBLISHED' || hasPublishedHistory(row.id))
 }
 
 async function removeDraft() {
@@ -286,6 +306,39 @@ async function removeDraft() {
     )
   } finally {
     deleting.value = false
+  }
+}
+
+// 下架只改题目状态：成功后刷新列表，编辑页下次进入时读到的就是 DRAFT。
+async function withdrawCurrent() {
+  if (!detail.value || withdrawing.value) return
+  const current = detail.value
+  withdrawing.value = true
+  try {
+    const result = await withdrawProblem(current.id, current.revision, await csrfHeader())
+    toast.success(
+      result.repeated ? '该题已处于未发布状态' : '已下架，题目回到草稿状态，可以继续编辑或删除',
+    )
+    rememberPublished(current.id)
+    detail.value = {
+      ...current,
+      status: result.problemStatus,
+      everPublished: current.everPublished || !result.repeated,
+    }
+    await load()
+  } catch (error) {
+    const conflict = publicationConflict(error)
+    toast.error(
+      conflict
+        ? publicationFailure(conflict.reason, {
+            currentRevision: conflict.currentRevision,
+            localRevision: current.revision,
+            environmentId: '',
+          }).detail
+        : errorMessage(error, '下架失败，请稍后重试。'),
+    )
+  } finally {
+    withdrawing.value = false
   }
 }
 
@@ -321,6 +374,9 @@ onMounted(load)
       </div>
       <div>
         <span>本页草稿</span><strong>{{ loading || loadError ? '—' : pageDrafts }}</strong>
+      </div>
+      <div>
+        <span>本页已发布</span><strong>{{ loading || loadError ? '—' : pagePublished }}</strong>
       </div>
       <div>
         <span>本页已删除</span><strong>{{ loading || loadError ? '—' : pageDeleted }}</strong>
@@ -431,8 +487,11 @@ onMounted(load)
                       ></TableCell
                     >
                     <TableCell
-                      ><span class="status-pill" :class="{ deleted: row.status === 'DELETED' }"
-                        ><i aria-hidden="true"></i>{{ statusLabels[row.status] }}</span
+                      ><span
+                        class="status-pill"
+                        :class="`tone-${rowStatusTag(row).tone}`"
+                        :title="rowStatusTag(row).note"
+                        ><i aria-hidden="true"></i>{{ rowStatusTag(row).label }}</span
                       ></TableCell
                     >
                     <TableCell class="updated">{{ formatTime(row.updatedAt) }}</TableCell>
@@ -453,9 +512,11 @@ onMounted(load)
                               :aria-label="`${row.title}的更多操作`"
                               ><MoreHorizontal /></Button></DropdownMenuTrigger
                           ><DropdownMenuContent align="end"
-                            ><DropdownMenuItem @select="editProblem(row.id)"
-                              >编辑草稿</DropdownMenuItem
-                            >
+                            ><DropdownMenuItem
+                              :disabled="row.status === 'PUBLISHED'"
+                              @select="editProblem(row.id)"
+                              >{{ row.status === 'PUBLISHED' ? '编辑草稿（需先下架）' : '编辑草稿' }}
+                            </DropdownMenuItem>
                             <DropdownMenuItem @select="openDetail(row)"
                               ><FileCode2 />查看详情</DropdownMenuItem
                             ></DropdownMenuContent
@@ -538,7 +599,8 @@ onMounted(load)
       </div>
     </section>
     <div class="below-note">
-      <span><FileCode2 :size="13" />当前支持草稿、测试数据与校验程序管理；发布入口与批量导入尚未开放。</span
+      <span
+        ><FileCode2 :size="13" />发布与下架在编辑页操作；已发布的题目需先下架才能继续编辑或删除。批量导入尚未开放。</span
       ><span>时间按北京时间显示</span>
     </div>
 
@@ -602,6 +664,10 @@ onMounted(load)
             ><p class="detail-number">
               PROBLEM {{ detail.problemNo
               }}<Badge variant="secondary">草稿 r{{ detail.revision }}</Badge>
+              <Badge
+                :variant="statusTag(detail.status, detail.everPublished).tone === 'published' ? 'default' : 'outline'"
+                >{{ statusTag(detail.status, detail.everPublished).label }}</Badge
+              >
             </p>
             <h2 class="detail-title">{{ detail.title }}</h2>
             <div class="detail-tags">
@@ -644,24 +710,80 @@ onMounted(load)
             </section>
             <Alert class="capability-note"
               ><AlertDescription
-                >可编辑草稿并手动保存；测试数据与校验程序可维护、可发起校验。发布入口尚未开放。</AlertDescription
+                >发布与下架在编辑页完成；发布前置条件（校验通过、Java 21 校验程序、环境标识）在编辑页展示。
+                {{
+                  detail.status === 'PUBLISHED'
+                    ? '当前题目已发布，需要先下架才能编辑或删除。'
+                    : '当前题目未在服务中，可编辑草稿并手动保存。'
+                }}</AlertDescription
               ></Alert
             >
             <div class="drawer-actions">
-              <Button @click="editProblem(detail.id)">编辑草稿</Button
+              <Button
+                :disabled="detail.status === 'PUBLISHED'"
+                :title="
+                  detail.status === 'PUBLISHED' ? '已发布的题目需要先下架才能编辑。' : '编辑草稿'
+                "
+                @click="editProblem(detail.id)"
+                >{{
+                  detail.status === 'PUBLISHED' ? '编辑草稿（需先下架）' : '编辑草稿'
+                }}</Button
+              ><Button
+                v-if="detail.status === 'PUBLISHED'"
+                variant="outline"
+                :disabled="withdrawing || deleting"
+                @click="withdrawOpen = true"
+                ><LoaderCircle v-if="withdrawing" class="spin" />{{
+                  withdrawing ? '正在下架…' : '下架'
+                }}</Button
               ><Button
                 variant="outline"
-                :disabled="deleting || detail.status !== 'DRAFT'"
+                :disabled="
+                  deleting || withdrawing || deleteBlockedReason(detail.status) !== null
+                "
+                :title="deleteBlockedReason(detail.status) ?? '删除草稿'"
                 class="delete-button"
                 @click="deleteOpen = true"
                 ><LoaderCircle v-if="deleting" class="spin" /><Trash2 v-else />{{
                   deleting ? '正在删除…' : '删除草稿'
                 }}</Button
               >
-            </div></template
+            </div>
+            <p
+              v-if="deleteBlockedReason(detail.status)"
+              class="text-muted-foreground text-sm"
+              role="status"
+            >
+              {{ deleteBlockedReason(detail.status) }}
+            </p>
+            <p
+              v-if="withdrawBlockedReason(detail.status)"
+              class="text-muted-foreground text-sm"
+              role="status"
+            >
+              下架按钮不可用：{{ withdrawBlockedReason(detail.status) }}
+            </p></template
           >
         </div></SheetContent
       ></Sheet
+    >
+
+    <AlertDialog v-model:open="withdrawOpen"
+      ><AlertDialogContent
+        ><AlertDialogHeader
+          ><AlertDialogTitle
+            >下架题号 {{ detail?.problemNo }}「{{ detail?.title }}」？</AlertDialogTitle
+          ><AlertDialogDescription
+            >下架不删除历史：版本与审计记录保留，题目回到草稿状态，之后可以继续编辑或删除。
+            已受理的评测不受影响。</AlertDialogDescription
+          ></AlertDialogHeader
+        ><AlertDialogFooter
+          ><AlertDialogCancel>取消</AlertDialogCancel
+          ><AlertDialogAction :disabled="withdrawing" @click="withdrawCurrent"
+            >确认下架</AlertDialogAction
+          ></AlertDialogFooter
+        ></AlertDialogContent
+      ></AlertDialog
     >
 
     <AlertDialog v-model:open="deleteOpen"
@@ -1009,10 +1131,22 @@ h1 {
   background: #a3a8a2;
   border-radius: 50%;
 }
-.status-pill.deleted {
+.status-pill.tone-published {
+  color: #2f6f3f;
+}
+.status-pill.tone-published i {
+  background: #12b886;
+}
+.status-pill.tone-withdrawn {
+  color: #916012;
+}
+.status-pill.tone-withdrawn i {
+  background: #d5a63c;
+}
+.status-pill.tone-deleted {
   color: #b15a63;
 }
-.status-pill.deleted i {
+.status-pill.tone-deleted i {
   background: #c98a91;
 }
 .updated {

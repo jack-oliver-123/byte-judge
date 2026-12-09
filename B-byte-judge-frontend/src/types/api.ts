@@ -124,6 +124,46 @@ export interface ProblemDetail extends ProblemSummary {
   programs: DraftProgramView[]
 }
 
+// 发布与下架（规格 006）。版本标识与轮次标识都是雪花 long，按十进制字符串传输。
+export type PublicationVersionStatus = 'PUBLISHED' | 'WITHDRAWN'
+
+export interface PublicationVersion {
+  versionId: string
+  versionNo: number
+  draftRevision: number
+  contentDigest: string
+  language: ValidationLanguage
+  environmentId: string
+  validationRoundId: string
+  status: PublicationVersionStatus
+  publishedAt: string | null
+  withdrawnAt: string | null
+}
+
+// problemStatus 取存储的题目状态：PUBLISHED 表示在服，下架后回到 DRAFT。
+// version 为 null 表示当前没有在服版本（从未发布或已下架）。
+export interface PublicationView {
+  id: string
+  problemNo: number
+  problemStatus: 'DRAFT' | 'PUBLISHED'
+  version: PublicationVersion | null
+  repeated: boolean
+}
+
+export type PublicationGateReason =
+  | 'REVISION_CHANGED'
+  | 'ENVIRONMENT_MISMATCH'
+  | 'CONTENT_CHANGED'
+  | 'VALIDATION_NOT_PASSED'
+  | 'ALREADY_PUBLISHED'
+
+// 409 / 40910 的 data：闸门拒绝的具体子句与服务器当前修订。
+export interface PublicationConflict {
+  reason: PublicationGateReason
+  currentRevision: number
+  currentContentDigest: string
+}
+
 export type ValidationRoundStatus = 'RUNNING' | 'PASSED' | 'FAILED' | 'INVALIDATED'
 export type ValidationStatus = ValidationRoundStatus | 'UNVERIFIED'
 export type ValidationLanguage = 'JAVA_21'
