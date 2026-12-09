@@ -15,6 +15,7 @@ import com.jack.bytejudge.problem.validation.application.command.StartValidation
 import com.jack.bytejudge.problem.validation.application.command.WriteValidationResultCommand;
 import com.jack.bytejudge.problem.validation.application.port.ValidationExecution;
 import com.jack.bytejudge.problem.validation.application.port.ValidationExecutor;
+import com.jack.bytejudge.problem.validation.application.port.ValidationResultWriter;
 import com.jack.bytejudge.problem.validation.application.port.ValidationRoundRepository;
 import com.jack.bytejudge.problem.validation.application.port.ValidationUnitOfWork;
 import com.jack.bytejudge.problem.validation.application.port.ValidationRoundRepository.CaseVerdict;
@@ -48,7 +49,7 @@ import java.util.Optional;
  * a RUNNING round; the executor is dispatched only after that transaction commits. A write-back
  * trusts only the database-frozen snapshot and never executor-supplied version information.
  */
-public final class ValidationService {
+public final class ValidationService implements ValidationResultWriter {
     /** Fixed marker for an executor that could not be dispatched; no stack trace or endpoint leaks. */
     private static final String EXECUTOR_UNAVAILABLE = "EXECUTOR_UNAVAILABLE";
 
@@ -129,18 +130,26 @@ public final class ValidationService {
                     detail.draft().id(), detail.draft().revision(), digest, language.name(),
                     environmentId, roundNo, ValidationStatus.RUNNING, now,
                     command.actor().userId()));
-            rounds.insertCaseResults(roundId, frozenCases(artifacts));
+            // One computation feeds both the stored rows and the executor snapshot, so the case
+            // numbers the executor reports cannot drift from the numbers that were frozen.
+            List<ValidationExecution.FrozenCase> cases = frozenCases(artifacts);
+            rounds.insertCaseResults(roundId, cases.stream()
+                    .map(frozenCase -> new NewValidationCaseResult(0, frozenCase.caseNo(),
+                            frozenCase.kind(), frozenCase.caseOrder(), frozenCase.displayOrder(),
+                            frozenCase.artifactDigest()))
+                    .toList());
             audit.record(ProblemAuditEntry.validationStarted(command.actor().userId(),
                     command.actor().account(), command.problemId(), command.requestId()));
             return new Frozen(roundId, detail.draft().id(), detail.draft().revision(), digest,
-                    detail.draft().content(), artifacts, draftPrograms);
+                    detail.draft().content(), artifacts, draftPrograms, cases);
         });
 
         ValidationStatus status = ValidationStatus.RUNNING;
         try {
             executor.dispatch(new ValidationExecution(frozen.roundId(), command.problemId(),
                     frozen.draftId(), frozen.revision(), frozen.digest(), language.name(),
-                    environmentId, frozen.content(), frozen.artifacts(), frozen.programs()));
+                    environmentId, frozen.content(), frozen.artifacts(), frozen.programs(),
+                    frozen.cases(), command.actor(), command.requestId()));
         } catch (RuntimeException dispatchFailure) {
             // The round is already committed as RUNNING. Without a terminal write-back it would
             // never finish (spec 004 acceptance 4); finish it here. No exception escapes to HTTP.
@@ -207,9 +216,14 @@ public final class ValidationService {
                 rejectResult(round, detail, command, now);
                 return null;
             }
-            List<CaseVerdict> verdicts = requireCompleteVerdicts(round.id(), command.cases());
+            List<ValidationCaseResult> frozen = rounds.findCaseResults(round.id());
+            List<CaseVerdict> verdicts = requireAccountedVerdicts(frozen, command.cases(),
+                    command.executionFailureReason());
+            // PASSED means every frozen test point ran and every one of them was AC; a partial
+            // result that happens to be all AC does not make the round pass.
             boolean allAc = command.executionFailureReason() == null
                     && !verdicts.isEmpty()
+                    && verdicts.size() == frozen.size()
                     && verdicts.stream().allMatch(v -> v.verdict() == ValidationVerdict.AC);
             ValidationStatus status = allAc ? ValidationStatus.PASSED : ValidationStatus.FAILED;
             String reason = allAc ? null : resultReason(command.executionFailureReason(), verdicts);
@@ -287,6 +301,13 @@ public final class ValidationService {
         }
     }
 
+    /**
+     * A validation needs at least one sample group and one hidden group, and every group it does
+     * have must be complete: an input without its expected output cannot verify anything, and
+     * rejecting it before the round exists keeps the draft out of a RUNNING state that could never
+     * reach a verdict. Uploading one side of a group stays allowed (specification 002); validating it
+     * does not.
+     */
     private static void requireCompleteTestData(List<ArtifactManifest> artifacts) {
         boolean sampleInput = artifacts.stream().anyMatch(a -> a.kind() == ArtifactKind.SAMPLE_INPUT);
         boolean sampleOutput = artifacts.stream().anyMatch(a -> a.kind() == ArtifactKind.SAMPLE_OUTPUT);
@@ -295,40 +316,81 @@ public final class ValidationService {
         if (!(sampleInput && sampleOutput && hiddenInput && hiddenOutput)) {
             throw new DraftValidationException("Sample and hidden test data are both required.");
         }
+        java.util.Set<String> inputs = groupKeys(artifacts, true);
+        java.util.Set<String> outputs = groupKeys(artifacts, false);
+        if (!inputs.equals(outputs)) {
+            throw new DraftValidationException(
+                    "Every test-data group needs both an input and an expected output.");
+        }
     }
 
-    private static List<NewValidationCaseResult> frozenCases(List<ArtifactManifest> artifacts) {
+    /** {@code family:caseOrder} of the input (or expected-output) files present in the draft. */
+    private static java.util.Set<String> groupKeys(List<ArtifactManifest> artifacts, boolean inputs) {
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        for (ArtifactManifest artifact : artifacts) {
+            boolean input = artifact.kind() == ArtifactKind.SAMPLE_INPUT
+                    || artifact.kind() == ArtifactKind.HIDDEN_INPUT;
+            if (input == inputs) {
+                keys.add(artifact.kind().family().name() + ":" + artifact.caseOrder());
+            }
+        }
+        return keys;
+    }
+
+    private static List<ValidationExecution.FrozenCase> frozenCases(List<ArtifactManifest> artifacts) {
         List<ArtifactManifest> sorted = new ArrayList<>(artifacts);
         sorted.sort(java.util.Comparator.comparing((ArtifactManifest a) -> a.kind().name())
                 .thenComparingInt(ArtifactManifest::caseOrder)
                 .thenComparingInt(ArtifactManifest::displayOrder)
                 .thenComparingLong(ArtifactManifest::id));
-        List<NewValidationCaseResult> cases = new ArrayList<>(sorted.size());
+        List<ValidationExecution.FrozenCase> cases = new ArrayList<>(sorted.size());
         for (int index = 0; index < sorted.size(); index++) {
             ArtifactManifest artifact = sorted.get(index);
-            cases.add(new NewValidationCaseResult(0, index + 1, artifact.kind(),
+            cases.add(new ValidationExecution.FrozenCase(index + 1, artifact.kind(),
                     artifact.caseOrder(), artifact.displayOrder(), artifact.contentDigest()));
         }
         return cases;
     }
 
-    private List<CaseVerdict> requireCompleteVerdicts(long roundId, List<CaseVerdict> submitted) {
-        if (submitted == null || submitted.isEmpty()) {
-            throw new InvalidValidationResultException("Every frozen case needs a verdict.");
+    /**
+     * Checks the shape of a write-back against the frozen case rows.
+     *
+     * <p>BR-04 stops at the first non-AC test point and does not record the rest as passed or failed,
+     * so a result may report only the cases that actually ran: the reported numbers must be a subset
+     * of the frozen ones, with no duplicates, no unknown numbers and no {@code null} verdict. A result
+     * that reports nothing at all is only acceptable together with a round-level failure reason
+     * (a compile failure or a platform error before the first point), because otherwise the round
+     * would finish without any record of what happened.
+     */
+    private List<CaseVerdict> requireAccountedVerdicts(List<ValidationCaseResult> frozen,
+                                                       List<CaseVerdict> submitted,
+                                                       String executionFailureReason) {
+        List<CaseVerdict> verdicts = submitted == null ? List.of() : submitted;
+        if (verdicts.isEmpty()) {
+            if (executionFailureReason == null) {
+                throw new InvalidValidationResultException(
+                        "A result without verdicts needs an execution failure reason.");
+            }
+            return verdicts;
         }
-        List<ValidationCaseResult> frozen = rounds.findCaseResults(roundId);
-        if (frozen.size() != submitted.size()) {
-            throw new InvalidValidationResultException("The verdict count does not match the frozen cases.");
+        if (verdicts.stream().anyMatch(verdict -> verdict.verdict() == null)) {
+            throw new InvalidValidationResultException("Every reported case needs a valid verdict.");
         }
-        List<Integer> expected = frozen.stream().map(ValidationCaseResult::caseNo).sorted().toList();
-        List<Integer> actual = submitted.stream().map(CaseVerdict::caseNo).sorted().toList();
-        if (!expected.equals(actual)) {
-            throw new InvalidValidationResultException("Verdict case numbers do not match the frozen cases.");
+        java.util.Set<Integer> frozenNumbers = new java.util.HashSet<>();
+        for (ValidationCaseResult caseResult : frozen) {
+            frozenNumbers.add(caseResult.caseNo());
         }
-        if (submitted.stream().anyMatch(v -> v.verdict() == null)) {
-            throw new InvalidValidationResultException("Every frozen case needs a valid verdict.");
+        java.util.Set<Integer> reported = new java.util.HashSet<>();
+        for (CaseVerdict verdict : verdicts) {
+            if (!frozenNumbers.contains(verdict.caseNo())) {
+                throw new InvalidValidationResultException(
+                        "Verdict case numbers do not match the frozen cases.");
+            }
+            if (!reported.add(verdict.caseNo())) {
+                throw new InvalidValidationResultException("A verdict case number is reported twice.");
+            }
         }
-        return submitted;
+        return verdicts;
     }
 
     private static String resultReason(String executionFailureReason, List<CaseVerdict> verdicts) {
@@ -348,5 +410,6 @@ public final class ValidationService {
 
     private record Frozen(long roundId, long draftId, long revision, String digest,
                           com.jack.bytejudge.problem.admin.domain.model.DraftContent content,
-                          List<ArtifactManifest> artifacts, List<DraftProgram> programs) {}
+                          List<ArtifactManifest> artifacts, List<DraftProgram> programs,
+                          List<ValidationExecution.FrozenCase> cases) {}
 }

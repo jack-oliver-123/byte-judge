@@ -316,6 +316,11 @@ class DraftProgramServiceTest {
             }
             return new StoredArtifact(DIGEST, CONTENT.length);
         }
+
+        @Override
+        public byte[] read(String contentDigest, long expectedByteSize) {
+            throw new UnsupportedOperationException("read is not used by this test");
+        }
     }
 
     private static final class FakePrograms implements DraftProgramRepository {
