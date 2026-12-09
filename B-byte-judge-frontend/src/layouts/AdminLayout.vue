@@ -71,8 +71,12 @@ async function logout() {
         <Button variant="ghost" class="nav-item" disabled title="工作台尚未开放"
           ><Home /><span>工作台</span></Button
         >
-        <Button variant="ghost" class="nav-item active" as-child
-          ><RouterLink to="/problems" aria-current="page" @click="mobileNav = false"
+        <Button
+          variant="ghost"
+          class="nav-item"
+          :class="{ active: route.path.startsWith('/problems') }"
+          as-child
+          ><RouterLink to="/problems" @click="mobileNav = false"
             ><Code2 /><span>题库管理</span></RouterLink
           ></Button
         >
@@ -82,8 +86,14 @@ async function logout() {
         <Button variant="ghost" class="nav-item" disabled title="提交记录尚未开放"
           ><FileText /><span>提交记录</span></Button
         >
-        <Button variant="ghost" class="nav-item" disabled title="用户管理尚未开放"
-          ><UsersRound /><span>用户管理</span></Button
+        <Button
+          variant="ghost"
+          class="nav-item"
+          :class="{ active: route.path === '/users' }"
+          as-child
+          ><RouterLink to="/users" @click="mobileNav = false"
+            ><UsersRound /><span>用户管理</span></RouterLink
+          ></Button
         >
         <Button variant="ghost" class="nav-item" disabled title="系统设置尚未开放"
           ><Settings2 /><span>系统设置</span></Button
