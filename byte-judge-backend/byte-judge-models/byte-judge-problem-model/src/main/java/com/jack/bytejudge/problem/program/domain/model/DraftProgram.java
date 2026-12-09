@@ -2,6 +2,8 @@ package com.jack.bytejudge.problem.program.domain.model;
 
 import com.jack.bytejudge.problem.validation.domain.model.ValidationLanguage;
 
+import java.time.Instant;
+
 /**
  * One draft's validation program for one enabled language. The body is content-addressed on the
  * protected volume, so {@code contentDigest} and {@code byteSize} are metadata and the file name is
@@ -13,8 +15,9 @@ import com.jack.bytejudge.problem.validation.domain.model.ValidationLanguage;
  *
  * <p>The identifier is not part of the validation content digest: deleting a program and uploading
  * the same bytes again produces a new row but the same content, and the digest must describe
- * content only.
+ * content only. {@code updatedAt} is likewise display metadata — the editor shows when the program
+ * last changed — and never participates in any comparison.
  */
 public record DraftProgram(long id, long draftId, ValidationLanguage language, String contentDigest,
-                           long byteSize, String fileName) {
+                           long byteSize, String fileName, Instant updatedAt) {
 }

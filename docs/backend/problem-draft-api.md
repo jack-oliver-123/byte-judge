@@ -50,6 +50,28 @@ PATCH 携带完整可编辑字段集：`title`、`statement`、`inputDescription
 
 三个写操作都要求 expectedRevision 等于当前草稿 revision，过期时返回 409 / 40910 且不产生任何可见修改；artifactId 属于其他草稿或不存在时返回 404 / 40400。成功与拒绝都写入审计（`ARTIFACT_REPLACE` / `ARTIFACT_DELETE` / `ARTIFACT_ORDER`，reason 为 `REPLACED` / `DELETED` / `REORDERED` 或 `SIZE` / `INVALID` / `STORAGE` / `NOT_FOUND` / `REVISION`）。
 
+## 校验程序
+
+`POST/PUT/DELETE /{id}/draft/program` 的契约见 [校验程序上传](validation-program-api.md)。详情与保存冲突回显中的
+`programs` 数组只含元数据 `{language,contentDigest,byteSize,fileName,updatedAt}`：没有标识符、没有路径、没有正文。
+`updatedAt` 是展示用字段（编辑器显示程序最后变更时间），不参与任何比对。
+
+## 发布与下架
+
+`POST /{id}/publication`、`POST /{id}/publication/withdrawal`、`GET /{id}/publication` 的完整契约、
+闸门三方核对与错误子句见 [规格 006](../specs/006-problem-publication.md)。要点：
+
+- 发布必须同时满足「当前草稿修订号 == 通过轮次修订号」「当前内容指纹 == 通过轮次指纹」「语言环境标识匹配」，
+  否则 409 / 40910 且 data 带 `reason`、当前修订号与当前指纹；
+- 重复发布同一未变内容幂等返回在服版本（`repeated=true`），不产生新版本行与重复审计；
+- 下架不删除历史：版本行置 `WITHDRAWN`，题目回到 `DRAFT`。
+
+## 删除的前置条件
+
+`DELETE /{id}?expectedRevision=N` 只允许删除 `status=DRAFT` 的题目。**下架后的题目回到 `DRAFT`，因此可以删除**；
+`PUBLISHED` 的题目必须先下架，返回 400 / 40000。删除不级联删除版本行、审计与受保护卷上的摘要对象，
+`problemNo` 与历史版本永久占用。这取代了 002 中「仅删除无任何发布历史的草稿」的旧表述。
+
 ## 错误与验收
 
 | HTTP / code | 含义 |

@@ -63,6 +63,26 @@ public interface ProblemValidationRoundMapper {
             + "ORDER BY updatedAt DESC, id DESC LIMIT 1")
     ValidationRoundRow findLatestInvalidated(@Param("problemId") long problemId);
 
+    /** The publish gate's proof lookup: every frozen fact must match, and only PASSED counts. */
+    @Select("SELECT " + COLUMNS + " FROM problem_validation_round "
+            + "WHERE problemId = #{problemId} AND status = 'PASSED' "
+            + "AND draftRevision = #{draftRevision} AND contentDigest = #{contentDigest} "
+            + "AND language = #{language} AND environmentId = #{environmentId} "
+            + "ORDER BY startedAt DESC, id DESC LIMIT 1")
+    ValidationRoundRow findPassedRound(@Param("problemId") long problemId,
+                                       @Param("draftRevision") long draftRevision,
+                                       @Param("contentDigest") String contentDigest,
+                                       @Param("language") String language,
+                                       @Param("environmentId") String environmentId);
+
+    /** Classification helper for a refused publish: the newest pass on this revision, if any. */
+    @Select("SELECT " + COLUMNS + " FROM problem_validation_round "
+            + "WHERE problemId = #{problemId} AND status = 'PASSED' "
+            + "AND draftRevision = #{draftRevision} "
+            + "ORDER BY startedAt DESC, id DESC LIMIT 1")
+    ValidationRoundRow findLatestPassedRound(@Param("problemId") long problemId,
+                                             @Param("draftRevision") long draftRevision);
+
     @Update("""
             UPDATE problem_validation_round
             SET status = 'INVALIDATED', failureReason = #{reason},

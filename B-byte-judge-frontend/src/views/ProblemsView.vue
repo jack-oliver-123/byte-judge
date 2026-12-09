@@ -87,7 +87,7 @@ import { ApiError, csrfHeader } from '@/api/http'
 import { difficultyLabels, displayDifficulty, isProblemDifficulty } from '@/lib/problem-options'
 import { maxProblemTitleLength, validateProblemTitle } from '@/lib/problem-fields'
 import { formatShanghaiDateTime, formatShanghaiTime } from '@/lib/shanghai-time'
-import type { ProblemDetail, ProblemSummary } from '@/types/api'
+import type { ProblemDetail, ProblemStatus, ProblemSummary } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -123,6 +123,11 @@ const syncedAt = ref('')
 let loadSequence = 0
 let detailSequence = 0
 
+const statusLabels: Record<ProblemStatus, string> = {
+  DRAFT: '草稿',
+  PUBLISHED: '已发布',
+  DELETED: '已删除',
+}
 const pageDrafts = computed(() => rows.value.filter((row) => row.status === 'DRAFT').length)
 const pageDeleted = computed(() => rows.value.filter((row) => row.status === 'DELETED').length)
 const filtered = computed(() => Boolean(applied.title || applied.difficulty))
@@ -427,8 +432,7 @@ onMounted(load)
                     >
                     <TableCell
                       ><span class="status-pill" :class="{ deleted: row.status === 'DELETED' }"
-                        ><i aria-hidden="true"></i
-                        >{{ row.status === 'DRAFT' ? '草稿' : '已删除' }}</span
+                        ><i aria-hidden="true"></i>{{ statusLabels[row.status] }}</span
                       ></TableCell
                     >
                     <TableCell class="updated">{{ formatTime(row.updatedAt) }}</TableCell>
@@ -534,7 +538,7 @@ onMounted(load)
       </div>
     </section>
     <div class="below-note">
-      <span><FileCode2 :size="13" />当前支持草稿管理，发布与批量导入尚未开放。</span
+      <span><FileCode2 :size="13" />当前支持草稿、测试数据与校验程序管理；发布入口与批量导入尚未开放。</span
       ><span>时间按北京时间显示</span>
     </div>
 
@@ -640,14 +644,14 @@ onMounted(load)
             </section>
             <Alert class="capability-note"
               ><AlertDescription
-                >可编辑草稿并手动保存。测试数据上传、校验与发布入口尚未开放。</AlertDescription
+                >可编辑草稿并手动保存；测试数据与校验程序可维护、可发起校验。发布入口尚未开放。</AlertDescription
               ></Alert
             >
             <div class="drawer-actions">
               <Button @click="editProblem(detail.id)">编辑草稿</Button
               ><Button
                 variant="outline"
-                :disabled="deleting || detail.status !== 'DRAFT' || detail.everPublished"
+                :disabled="deleting || detail.status !== 'DRAFT'"
                 class="delete-button"
                 @click="deleteOpen = true"
                 ><LoaderCircle v-if="deleting" class="spin" /><Trash2 v-else />{{

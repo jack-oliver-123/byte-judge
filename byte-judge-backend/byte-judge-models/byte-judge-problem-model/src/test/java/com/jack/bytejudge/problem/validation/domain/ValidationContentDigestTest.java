@@ -20,7 +20,7 @@ class ValidationContentDigestTest {
 
     private static DraftProgram program(String digest, long byteSize) {
         return new DraftProgram(31, 22, ValidationLanguage.JAVA_21, digest, byteSize,
-                "Validation.java");
+                "Validation.java", null);
     }
 
     private static DraftContent content(String title) {
@@ -91,7 +91,7 @@ class ValidationContentDigestTest {
     void theProgramsRowIdentifierAndFileNameAreDisplayMetadataOnly() {
         DraftProgram original = program(DIGEST_A, 30);
         DraftProgram renamed = new DraftProgram(77, 22, ValidationLanguage.JAVA_21, DIGEST_A, 30,
-                "renamed.java");
+                "renamed.java", java.time.Instant.parse("2026-12-09T10:00:00Z"));
 
         assertThat(ValidationContentDigest.compute(content("t"), List.of(), List.of(original),
                 "JAVA_21", "env"))

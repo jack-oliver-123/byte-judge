@@ -8,7 +8,18 @@ import {
   isProblemPage,
   isUploadReceipt,
 } from './problem-payload'
-import type { ProblemDetail } from '@/types/api'
+import type { DraftProgramView, ProblemDetail } from '@/types/api'
+
+function program(overrides: Partial<DraftProgramView> = {}): DraftProgramView {
+  return {
+    language: 'JAVA_21',
+    contentDigest: 'b'.repeat(64),
+    byteSize: 64,
+    fileName: 'Validation.java',
+    updatedAt: '2026-12-09T10:00:00Z',
+    ...overrides,
+  }
+}
 
 function detail(overrides: Partial<ProblemDetail> = {}): ProblemDetail {
   return {
@@ -30,6 +41,7 @@ function detail(overrides: Partial<ProblemDetail> = {}): ProblemDetail {
     timeLimitWallMs: null,
     memoryLimitMiB: null,
     artifacts: [],
+    programs: [],
     ...overrides,
   }
 }
@@ -50,8 +62,19 @@ describe('problem detail payload', () => {
     { artifacts: 'none' },
     { tags: [1] },
     { memoryLimitMiB: '64' },
+    { programs: 'none' },
+    { programs: [{ language: 'JAVA_8' }] },
+    { programs: [program({ contentDigest: 'not-a-digest' })] },
   ])('rejects a malformed draft detail: %j', (overrides) => {
     expect(isProblemDetail({ ...detail(), ...overrides })).toBe(false)
+  })
+
+  it('accepts the program metadata the backend now returns', () => {
+    expect(isProblemDetail(detail({ programs: [program()] }))).toBe(true)
+  })
+
+  it('accepts a published problem without treating it as deleted', () => {
+    expect(isProblemDetail(detail({ status: 'PUBLISHED', everPublished: true }))).toBe(true)
   })
 })
 

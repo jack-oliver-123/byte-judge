@@ -29,6 +29,7 @@ function detail(overrides: Partial<ProblemDetail> = {}): ProblemDetail {
     timeLimitWallMs: null,
     memoryLimitMiB: null,
     artifacts: [],
+    programs: [],
     ...overrides,
   }
 }

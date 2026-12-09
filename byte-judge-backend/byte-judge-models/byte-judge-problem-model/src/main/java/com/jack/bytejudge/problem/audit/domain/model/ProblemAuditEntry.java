@@ -158,6 +158,39 @@ public record ProblemAuditEntry(ProblemAuditEvent event, ProblemAuditOutcome out
                 requestId);
     }
 
+    /** A draft passed the publish gate and an immutable version was created. */
+    public static ProblemAuditEntry problemPublished(long operatorId, String operatorAccount,
+                                                     String reason, long problemId,
+                                                     String requestId) {
+        return success(ProblemAuditEvent.PROBLEM_PUBLISH, operatorId, operatorAccount, reason,
+                problemId, requestId);
+    }
+
+    /** The publish gate refused the request; {@code reason} is the failing clause. */
+    public static ProblemAuditEntry problemPublishRejected(long operatorId, String operatorAccount,
+                                                           String reason, long problemId,
+                                                           String requestId) {
+        return new ProblemAuditEntry(ProblemAuditEvent.PROBLEM_PUBLISH,
+                ProblemAuditOutcome.REJECTED, operatorId, operatorAccount, reason, problemId,
+                requestId);
+    }
+
+    /** The served version was withdrawn; the version row and its history are kept. */
+    public static ProblemAuditEntry problemWithdrawn(long operatorId, String operatorAccount,
+                                                     long problemId, String requestId) {
+        return success(ProblemAuditEvent.PROBLEM_WITHDRAW, operatorId, operatorAccount, "WITHDRAWN",
+                problemId, requestId);
+    }
+
+    /** Withdrawal was refused, for example because nothing is being served. */
+    public static ProblemAuditEntry problemWithdrawRejected(long operatorId, String operatorAccount,
+                                                            String reason, long problemId,
+                                                            String requestId) {
+        return new ProblemAuditEntry(ProblemAuditEvent.PROBLEM_WITHDRAW,
+                ProblemAuditOutcome.REJECTED, operatorId, operatorAccount, reason, problemId,
+                requestId);
+    }
+
     private static ProblemAuditEntry success(ProblemAuditEvent event, long operatorId,
                                              String operatorAccount, String reason,
                                              long problemId, String requestId) {

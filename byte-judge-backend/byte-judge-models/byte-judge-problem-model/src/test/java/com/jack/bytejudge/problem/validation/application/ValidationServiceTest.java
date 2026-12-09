@@ -158,7 +158,7 @@ class ValidationServiceTest {
     void replacingTheProgramWhileRunningInvalidatesTheLateResult() {
         long roundId = start().roundId();
         programs.live.set(0, new DraftProgram(31L, 22L, ValidationLanguage.JAVA_21,
-                "d".repeat(64), 12L, "Validation.java"));
+                "d".repeat(64), 12L, "Validation.java", null));
         writeResult(roundId, "JAVA_21", ENV, null, verdicts(ValidationVerdict.AC));
 
         assertThat(rounds.find(roundId).orElseThrow().status()).isEqualTo(ValidationStatus.INVALIDATED);
@@ -444,7 +444,7 @@ class ValidationServiceTest {
 
     private static final class FakePrograms implements DraftProgramRepository {
         private final List<DraftProgram> live = new ArrayList<>(List.of(new DraftProgram(31L, 22L,
-                ValidationLanguage.JAVA_21, PROGRAM_DIGEST, 12L, "Validation.java")));
+                ValidationLanguage.JAVA_21, PROGRAM_DIGEST, 12L, "Validation.java", null)));
 
         @Override public List<DraftProgram> findByDraftId(long draftId) { return live; }
         @Override public java.util.Optional<DraftProgram> find(long draftId, ValidationLanguage language) { return live.stream().filter(p -> p.language() == language).findFirst(); }
@@ -516,6 +516,27 @@ class ValidationServiceTest {
         public Optional<ValidationRound> findLatestInvalidated(long problemId) {
             return rounds.reversed().stream()
                     .filter(round -> round.status() == ValidationStatus.INVALIDATED).findFirst();
+        }
+
+        @Override
+        public Optional<ValidationRound> findPassedRound(long problemId, long draftRevision,
+                                                         String contentDigest, String language,
+                                                         String environmentId) {
+            return rounds.reversed().stream()
+                    .filter(round -> round.status() == ValidationStatus.PASSED)
+                    .filter(round -> round.draftRevision() == draftRevision)
+                    .filter(round -> round.contentDigest().equals(contentDigest))
+                    .filter(round -> round.language().equals(language))
+                    .filter(round -> round.environmentId().equals(environmentId))
+                    .findFirst();
+        }
+
+        @Override
+        public Optional<ValidationRound> findLatestPassedRound(long problemId, long draftRevision) {
+            return rounds.reversed().stream()
+                    .filter(round -> round.status() == ValidationStatus.PASSED)
+                    .filter(round -> round.draftRevision() == draftRevision)
+                    .findFirst();
         }
 
         @Override

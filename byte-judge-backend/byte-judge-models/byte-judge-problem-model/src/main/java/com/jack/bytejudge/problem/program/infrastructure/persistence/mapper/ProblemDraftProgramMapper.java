@@ -20,14 +20,14 @@ import java.util.List;
 public interface ProblemDraftProgramMapper {
 
     @Select("""
-            SELECT id, language, contentDigest, byteSize, fileName
+            SELECT id, language, contentDigest, byteSize, fileName, updatedAt
             FROM problem_draft_program
             WHERE draftId = #{draftId} AND language = #{language}
             """)
     ProgramRow find(@Param("draftId") long draftId, @Param("language") String language);
 
     @Select("""
-            SELECT id, language, contentDigest, byteSize, fileName
+            SELECT id, language, contentDigest, byteSize, fileName, updatedAt
             FROM problem_draft_program
             WHERE draftId = #{draftId}
             ORDER BY language

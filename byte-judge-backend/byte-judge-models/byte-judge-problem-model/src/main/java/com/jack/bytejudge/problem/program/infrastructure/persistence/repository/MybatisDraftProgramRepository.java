@@ -10,6 +10,9 @@ import com.jack.bytejudge.problem.program.infrastructure.persistence.mapper.Prob
 import com.jack.bytejudge.problem.validation.domain.model.ValidationLanguage;
 import org.springframework.dao.DuplicateKeyException;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -68,6 +71,10 @@ public final class MybatisDraftProgramRepository implements DraftProgramReposito
 
     private static DraftProgram toProgram(ProgramRow row, long draftId) {
         return new DraftProgram(row.id(), draftId, ValidationLanguage.valueOf(row.language()),
-                row.contentDigest(), row.byteSize(), row.fileName());
+                row.contentDigest(), row.byteSize(), row.fileName(), instant(row.updatedAt()));
+    }
+
+    private static Instant instant(LocalDateTime value) {
+        return value == null ? null : value.toInstant(ZoneOffset.UTC);
     }
 }

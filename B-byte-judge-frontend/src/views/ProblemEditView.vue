@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import ProblemConflictPanel from '@/components/ProblemConflictPanel.vue'
 import ProblemArtifacts from '@/components/ProblemArtifacts.vue'
+import ProblemProgram from '@/components/ProblemProgram.vue'
 import ProblemValidation from '@/components/ProblemValidation.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import {
@@ -70,6 +71,16 @@ const {
 const artifactMessage = computed(() =>
   [uploadMessage.value, maintenanceMessage.value].filter(Boolean).join(' '),
 )
+const {
+  current: program,
+  uploading: programBusy,
+  message: programMessage,
+  needsRefresh: programPending,
+  upload: uploadProgram,
+  replace: replaceProgram,
+  remove: deleteProgram,
+  recheck: recheckProgram,
+} = session.program
 const {
   cacheNow,
   writing,
@@ -362,6 +373,20 @@ onBeforeUnmount(() => {
       @remove="deleteArtifact"
       @reorder="reorderArtifacts"
       @recheck-maintenance="recheckMaintenance"
+    />
+    <ProblemProgram
+      v-if="detail"
+      v-show="!conflict"
+      :key="`program-${detail.id}`"
+      :program="program"
+      :disabled="uploadDisabled"
+      :busy="programBusy"
+      :can-refresh="!!programPending && !authLost"
+      :message="programMessage"
+      @upload="uploadProgram"
+      @replace="replaceProgram"
+      @remove="deleteProgram"
+      @recheck="recheckProgram"
     />
     <ProblemValidation
       v-if="detail"

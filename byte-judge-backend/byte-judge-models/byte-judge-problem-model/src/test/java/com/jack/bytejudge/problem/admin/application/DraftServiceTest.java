@@ -7,6 +7,7 @@ import com.jack.bytejudge.problem.admin.application.result.DeletedProblem;
 import com.jack.bytejudge.problem.admin.application.result.ProblemDetail;
 import com.jack.bytejudge.problem.admin.application.result.ProblemPage;
 import com.jack.bytejudge.problem.admin.domain.DraftValidationException;
+import com.jack.bytejudge.problem.admin.domain.ProblemNotDeletableException;
 import com.jack.bytejudge.problem.admin.domain.ProblemNotFoundException;
 import com.jack.bytejudge.problem.admin.domain.model.Difficulty;
 import com.jack.bytejudge.problem.admin.domain.model.DraftContent;
@@ -146,6 +147,31 @@ class DraftServiceTest {
     }
 
     @Test
+    void aPublishedProblemMustBeWithdrawnBeforeItCanBeDeleted() {
+        repository.detail = detail(false, ProblemStatus.PUBLISHED, true);
+
+        assertThatThrownBy(() -> service.delete(
+                new DeleteProblemCommand(11L, 3L, ACTOR, "r")))
+                .isInstanceOf(ProblemNotDeletableException.class);
+        assertThat(repository.deleteCalls).isZero();
+        assertThat(audit.entries).isEmpty();
+    }
+
+    @Test
+    void aWithdrawnProblemCanBeDeletedAndKeepsItsPublicationHistory() {
+        // Withdrawal returns the problem to DRAFT; FR-11 only forbids deleting a served version.
+        repository.detail = detail(false, ProblemStatus.DRAFT, true);
+
+        DeletedProblem deleted = service.delete(
+                new DeleteProblemCommand(11L, 3L, ACTOR, "request-7"));
+
+        assertThat(deleted).isEqualTo(new DeletedProblem(11L, 1000, 3L));
+        assertThat(repository.deleteCalls).isEqualTo(1);
+        assertThat(audit.entries).singleElement()
+                .extracting(ProblemAuditEntry::event).isEqualTo(ProblemAuditEvent.PROBLEM_DELETE);
+    }
+
+    @Test
     void aStaleDeleteReturnsTheCurrentDraftAndDoesNotWrite() {
         assertThatThrownBy(() -> service.delete(
                 new DeleteProblemCommand(11L, 2L, ACTOR, "r")))
@@ -208,18 +234,22 @@ class DraftServiceTest {
     }
 
     private static ProblemDetailRecord detail(boolean deleted) {
+        return detail(deleted, deleted ? ProblemStatus.DELETED : ProblemStatus.DRAFT, false);
+    }
+
+    private static ProblemDetailRecord detail(boolean deleted, ProblemStatus status,
+                                              boolean everPublished) {
         DraftContent content = DraftContent.titleOnly("Two Sum");
         ProblemDraft draft = new ProblemDraft(22L, 11L, 3L, content, 7L, 7L, CREATED, UPDATED,
                 deleted);
-        return new ProblemDetailRecord(11L, 1000,
-                deleted ? ProblemStatus.DELETED : ProblemStatus.DRAFT, false, 7L, CREATED, draft,
+        return new ProblemDetailRecord(11L, 1000, status, everPublished, 7L, CREATED, draft,
                 deleted);
     }
 
     @Test
     void theDetailCarriesProgramMetadataForTheDraft() {
         DraftProgram program = new DraftProgram(31L, 22L, ValidationLanguage.JAVA_21,
-                "c".repeat(64), 12L, "Validation.java");
+                "c".repeat(64), 12L, "Validation.java", UPDATED);
         DraftService withPrograms = new DraftService(repository, audit, emptyCatalog(),
                 programCatalog(List.of(program)), invalidator);
 

@@ -9,6 +9,7 @@ import type {
 } from '@/types/api'
 import { isArtifactKind, isProblemDifficulty } from '@/lib/problem-options'
 import { MAX_ARTIFACT_BYTES, MAX_DISPLAY_ORDER } from '@/lib/artifact-maintenance'
+import { isProgramList } from '@/api/program-payload'
 
 type ProblemIdentity = Pick<ProblemSummary, 'id' | 'problemNo' | 'revision'>
 
@@ -44,7 +45,9 @@ function isProblemSummary(value: unknown): value is ProblemSummary {
     hasProblemIdentity(value) &&
     typeof problem.title === 'string' &&
     (problem.difficulty === null || isProblemDifficulty(problem.difficulty)) &&
-    (problem.status === 'DRAFT' || problem.status === 'DELETED') &&
+    (problem.status === 'DRAFT' ||
+      problem.status === 'PUBLISHED' ||
+      problem.status === 'DELETED') &&
     (problem.createdAt === null || typeof problem.createdAt === 'string') &&
     (problem.updatedAt === null || typeof problem.updatedAt === 'string')
   )
@@ -116,7 +119,9 @@ export function isProblemDetail(value: unknown): value is ProblemDetail {
       (key) => detail[key] === null || Number.isSafeInteger(detail[key]),
     ) &&
     Array.isArray(detail.artifacts) &&
-    detail.artifacts.every(isArtifactManifest)
+    detail.artifacts.every(isArtifactManifest) &&
+    // 校验程序清单与测试数据清单同样严格：缺字段或字段格式不对都算读取失败，不当作空清单。
+    isProgramList(detail.programs)
   )
 }
 

@@ -334,7 +334,7 @@ class DraftProgramServiceTest {
         public java.util.Optional<DraftProgram> find(long draftId, ValidationLanguage language) {
             return existing
                     ? java.util.Optional.of(new DraftProgram(31L, draftId, language, DIGEST, 4L,
-                            "Validation.java"))
+                            "Validation.java", null))
                     : java.util.Optional.empty();
         }
 
