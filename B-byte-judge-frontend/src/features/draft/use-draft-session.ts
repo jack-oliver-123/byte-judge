@@ -39,6 +39,7 @@ import {
 import { useDraftUpload } from './use-draft-upload'
 import { useArtifactMaintenance } from './use-artifact-maintenance'
 import { useDraftProgram } from './use-draft-program'
+import { useDraftPublication } from './use-draft-publication'
 
 interface DraftSessionAuth {
   readonly identity: AuthIdentity | null
@@ -46,7 +47,13 @@ interface DraftSessionAuth {
   restore(): Promise<boolean>
 }
 
-export function useDraftSession(auth: DraftSessionAuth) {
+interface DraftSessionOptions {
+  /** 发布环境标识，由部署配置注入；缺省时发布前置条件不满足。 */
+  environmentId?: string
+}
+
+export function useDraftSession(auth: DraftSessionAuth, options: DraftSessionOptions = {}) {
+  const environmentId = options.environmentId ?? ''
   const detail = ref<ProblemDetail | null>(null)
   const loading = ref(true)
   const saving = ref(false)
@@ -666,12 +673,28 @@ export function useDraftSession(auth: DraftSessionAuth) {
       copyFallback.value = true
     },
   })
+  // 发布与下架只改题目状态，不改草稿内容：成功后把服务器返回的状态写回详情，
+  // 编辑页据此切换到只读（已发布）或恢复可编辑（下架后）。
+  const publication = useDraftPublication({
+    detail,
+    dirty,
+    disabled: computed(() => frozen.value || stopped.value || authLost.value),
+    csrfExpired,
+    environmentId,
+    beginRequest,
+    adoptStatus: (status) => {
+      const current = detail.value
+      if (current && current.status !== status) detail.value = { ...current, status }
+    },
+    onLoginRequired: openLoginRequired,
+  })
   const writing = computed(
     () =>
       saving.value ||
       uploads.uploading.value ||
       maintenance.maintaining.value ||
-      program.uploading.value,
+      program.uploading.value ||
+      publication.busy.value !== null,
   )
   const hasUnsavedWork = computed(
     () =>
@@ -736,6 +759,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
       uploads.reset()
       maintenance.reset()
       program.reset()
+      publication.reset()
       verifying.value = false
       saving.value = false
       loading.value = false
@@ -821,6 +845,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
       remove: program.remove,
       recheck: program.recheck,
     },
+    publication,
     navigation: {
       cacheNow,
       writing,
