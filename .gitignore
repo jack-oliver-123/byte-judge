@@ -4,6 +4,9 @@
 .alma-snapshots/
 /.claude/
 
+# 上游参考材料，只在本机对照用，不入库
+magpie-*.md
+
 # 日志：根 logs/ 按端落盘，其他位置的 *.log 也不入库
 logs/
 *.log
