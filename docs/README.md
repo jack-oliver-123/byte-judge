@@ -33,6 +33,7 @@ C 端目录沿用已有名称 `fontend-C`。跨端共享的功能规格保存在
 - [管理员受控初始化](backend/admin-initialization.md)
 - [登录、当前身份、退出与管理员权限接口](backend/auth-api.md)
 - [题目草稿管理接口](backend/problem-draft-api.md)
+- [题目校验程序接口](backend/validation-program-api.md)
 - [判题执行接口（发布校验临时链路）](backend/judge-execution-api.md)
 - [Java 21 判题执行最小原型验证记录](backend/java21-judge-prototype.md)
 - [后端启动与验证记录](../byte-judge-backend/README.md)
@@ -41,6 +42,8 @@ C 端目录沿用已有名称 `fontend-C`。跨端共享的功能规格保存在
 
 - [规格 003：B 端题目草稿编辑与并发保存](specs/003-admin-problem-draft-edit.md)
 - [规格 004：测试数据发布校验（状态模型与失效规则）](specs/004-publish-validation.md)
+- [规格 005：B 端普通用户管理](specs/005-admin-user-management.md)
+- [规格 006：题目发布闸门、不可变版本与下架](specs/006-problem-publication.md)
 
 ## 前端文档索引
 
