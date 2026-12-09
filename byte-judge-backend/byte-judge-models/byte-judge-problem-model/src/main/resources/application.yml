@@ -36,8 +36,19 @@ byte-judge:
     # this directory; the path never appears in an API response.
     artifact-root: ${BYTE_JUDGE_ARTIFACT_ROOT:.local/artifacts}
   validation:
+    # unavailable (default) | remote. `remote` calls the judge service's internal execution endpoint
+    # (docs/backend/judge-execution-api.md); `manual` is still selected by the switch below.
+    executor: ${BYTE_JUDGE_VALIDATION_EXECUTOR:unavailable}
     # Internal/test write-back endpoint and manual executor; production leaves this disabled.
     result-endpoint-enabled: ${BYTE_JUDGE_VALIDATION_RESULT_ENDPOINT_ENABLED:false}
+  judge:
+    # Judge service used by the remote executor. The read timeout covers a whole synchronous
+    # execution: 30 s compile + the sum of the point wall clocks + cleanup.
+    service-id: ${BYTE_JUDGE_JUDGE_SERVICE_ID:byte-judge-judge-model}
+    caller: ${BYTE_JUDGE_JUDGE_CALLER:problem}
+    credential: ${BYTE_JUDGE_INTERNAL_JUDGE_CREDENTIAL:}
+    connect-timeout: ${BYTE_JUDGE_JUDGE_CONNECT_TIMEOUT:2s}
+    read-timeout: ${BYTE_JUDGE_JUDGE_READ_TIMEOUT:300s}
 server:
   port: ${SERVER_PORT:8082}
 logging:

@@ -21,6 +21,17 @@ public interface ArtifactStore {
      */
     StoredArtifact store(InputStream content);
 
+    /**
+     * Reads back the exact bytes stored under {@code contentDigest} and verifies both the size and the
+     * digest before returning them. Reading is used by the validation executor, which must never hand
+     * the sandbox content it cannot identify: a missing object, a size mismatch or a digest mismatch
+     * fails here instead of being treated as empty content.
+     *
+     * @throws ArtifactStorageException when the object is missing, unreadable, or does not match the
+     *                                  requested digest and size
+     */
+    byte[] read(String contentDigest, long expectedByteSize);
+
     record StoredArtifact(String contentDigest, long byteSize) {
     }
 }
