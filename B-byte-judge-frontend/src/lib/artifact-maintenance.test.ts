@@ -40,6 +40,7 @@ const detail: ProblemDetail = {
   timeLimitWallMs: null,
   memoryLimitMiB: null,
   artifacts: [artifact, second],
+  programs: [],
 }
 
 function fileWithSize(size: number): File {

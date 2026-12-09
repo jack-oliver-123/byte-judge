@@ -46,12 +46,15 @@ export interface UserStatusReceipt {
   status: UserStatus
 }
 
+// PUBLISHED 表示该题正在服务某个不可变版本；下架后回到 DRAFT，因此只有 DRAFT 可编辑、可删除。
+export type ProblemStatus = 'DRAFT' | 'PUBLISHED' | 'DELETED'
+
 export interface ProblemSummary {
   id: string
   problemNo: number
   title: string
   difficulty: 'EASY' | 'MEDIUM' | 'HARD' | null
-  status: 'DRAFT' | 'DELETED'
+  status: ProblemStatus
   revision: number
   createdAt: string | null
   updatedAt: string | null
@@ -93,6 +96,20 @@ export interface ArtifactOrderItem {
   displayOrder: number
 }
 
+// 校验程序元数据：按语言寻址，没有标识符、没有路径、没有正文。
+export interface DraftProgramView {
+  language: ValidationLanguage
+  contentDigest: string
+  byteSize: number
+  fileName: string
+  updatedAt: string | null
+}
+
+// 上传/替换/删除程序的回执：不带更新时间，但带一个草稿修订号，供下一次写入使用。
+export interface ProgramReceipt extends Omit<DraftProgramView, 'updatedAt'> {
+  revision: number
+}
+
 export interface ProblemDetail extends ProblemSummary {
   everPublished: boolean
   draftId: string
@@ -104,6 +121,7 @@ export interface ProblemDetail extends ProblemSummary {
   timeLimitWallMs: number | null
   memoryLimitMiB: number | null
   artifacts: ArtifactManifest[]
+  programs: DraftProgramView[]
 }
 
 export type ValidationRoundStatus = 'RUNNING' | 'PASSED' | 'FAILED' | 'INVALIDATED'

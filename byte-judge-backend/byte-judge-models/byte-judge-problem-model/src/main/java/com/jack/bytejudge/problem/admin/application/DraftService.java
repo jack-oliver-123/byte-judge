@@ -118,9 +118,11 @@ public class DraftService implements DraftArtifactSeam {
     }
 
     /**
-     * Logical deletion of a draft that never had publication history. Repeating the same DELETE
-     * with the revision that was already accepted is an idempotent success; every other state of a
-     * deleted problem is reported as not found.
+     * Logical deletion of a draft that is not currently being served. FR-11 requires withdrawal
+     * first, so a {@code PUBLISHED} problem is refused and only a withdrawn one (back in
+     * {@code DRAFT}) may be deleted; the version rows and their history are left untouched.
+     * Repeating the same DELETE with the revision that was already accepted is an idempotent
+     * success; every other state of a deleted problem is reported as not found.
      */
     @Transactional
     public DeletedProblem delete(DeleteProblemCommand command) {
@@ -137,7 +139,7 @@ public class DraftService implements DraftArtifactSeam {
         if (current.draft().revision() != expectedRevision) {
             throw new DraftVersionConflictException(toDetail(current));
         }
-        if (current.status() != ProblemStatus.DRAFT || current.everPublished()) {
+        if (current.status() != ProblemStatus.DRAFT) {
             throw new ProblemNotDeletableException();
         }
         boolean deleted = drafts.markDeleted(problemId, current.draft().id(),

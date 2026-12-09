@@ -49,6 +49,7 @@ class DraftProgramControllerTest {
     private static final String DIGEST = "a".repeat(64);
     private static final String URL = "/api/v1/admin/problems/1/draft/program";
     private static final byte[] CONTENT = "class Validation {}\n".getBytes(StandardCharsets.UTF_8);
+    private static final java.time.Instant UPDATED = java.time.Instant.parse("2026-12-09T10:00:00Z");
 
     private final InMemoryPrograms programs = new InMemoryPrograms();
     private final List<ProblemAuditEntry> audits = new ArrayList<>();
@@ -123,7 +124,7 @@ class DraftProgramControllerTest {
     @Test
     void replacementKeepsTheSlotAndReturnsTheNextRevision() throws Exception {
         programs.live.put(ValidationLanguage.JAVA_21, new DraftProgram(31L, 77L,
-                ValidationLanguage.JAVA_21, DIGEST, 4L, "Validation.java"));
+                ValidationLanguage.JAVA_21, DIGEST, 4L, "Validation.java", UPDATED));
 
         JsonNode body = send(multipart(URL).file(file()).param("language", "JAVA_21")
                 .param("expectedRevision", "12"), "PUT");
@@ -137,7 +138,7 @@ class DraftProgramControllerTest {
     @Test
     void deletionNeedsOnlyTheRevisionAndReportsTheRemovedProgram() throws Exception {
         programs.live.put(ValidationLanguage.JAVA_21, new DraftProgram(31L, 77L,
-                ValidationLanguage.JAVA_21, DIGEST, 4L, "Validation.java"));
+                ValidationLanguage.JAVA_21, DIGEST, 4L, "Validation.java", UPDATED));
 
         var response = mvc.perform(delete(URL).param("expectedRevision", "14")).andReturn()
                 .getResponse();
@@ -200,7 +201,7 @@ class DraftProgramControllerTest {
         public long insert(NewProgram program) {
             live.put(program.language(), new DraftProgram(31L, program.draftId(),
                     program.language(), program.contentDigest(), program.byteSize(),
-                    program.fileName()));
+                    program.fileName(), UPDATED));
             return 31L;
         }
 
@@ -213,7 +214,7 @@ class DraftProgramControllerTest {
                 return false;
             }
             live.put(language, new DraftProgram(current.id(), draftId, language, contentDigest,
-                    byteSize, fileName));
+                    byteSize, fileName, UPDATED));
             return true;
         }
 

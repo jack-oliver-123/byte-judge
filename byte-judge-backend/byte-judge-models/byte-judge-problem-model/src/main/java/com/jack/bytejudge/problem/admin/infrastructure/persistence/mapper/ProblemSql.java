@@ -29,7 +29,7 @@ final class ProblemSql {
     static final String LIST_FILTER = """
             <where>
               <if test="includeDeleted == false">
-                AND p.isDelete = 0 AND d.isDelete = 0 AND p.status = 'DRAFT'
+                AND p.isDelete = 0 AND d.isDelete = 0 AND p.status != 'DELETED'
               </if>
               <if test="title != null">
                 AND d.title LIKE #{title} ESCAPE '!'

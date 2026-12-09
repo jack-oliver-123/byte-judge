@@ -22,6 +22,9 @@ import com.jack.bytejudge.problem.program.domain.InvalidProgramException;
 import com.jack.bytejudge.problem.program.domain.ProgramNotFoundException;
 import com.jack.bytejudge.problem.program.domain.ProgramSlotOccupiedException;
 import com.jack.bytejudge.problem.program.domain.ProgramTooLargeException;
+import com.jack.bytejudge.problem.publication.domain.ProblemNotWithdrawableException;
+import com.jack.bytejudge.problem.publication.domain.PublishGateException;
+import com.jack.bytejudge.problem.publication.interfaces.http.vo.PublicationConflictView;
 import com.jack.bytejudge.problem.validation.domain.InvalidValidationResultException;
 import com.jack.bytejudge.problem.validation.domain.ValidationProgramMissingException;
 import com.jack.bytejudge.problem.validation.domain.ValidationRoundNotFoundException;
@@ -116,6 +119,28 @@ public final class ProblemErrorAdvice extends CommonErrorAdvice {
                         new ValidationConflictView(failure.currentRevision(),
                                 failure.currentContentDigest()),
                         RequestLogFilter.requestId(request)));
+    }
+
+    /**
+     * The publish gate's refusal. It reuses the frozen {@code 40910} code from the validation
+     * conflict and carries the same echo (current revision + fingerprint) plus the failing clause,
+     * so the client can re-read the draft instead of guessing which comparison failed.
+     */
+    @ExceptionHandler(PublishGateException.class)
+    ResponseEntity<ApiResponse<PublicationConflictView>> publicationConflict(
+            HttpServletRequest request, PublishGateException failure) {
+        return ResponseEntity.status(ApiError.VERSION_CONFLICT.status())
+                .body(ApiResponse.failure(ApiError.VERSION_CONFLICT,
+                        new PublicationConflictView(failure.reason().name(),
+                                failure.currentRevision(), failure.currentContentDigest()),
+                        RequestLogFilter.requestId(request)));
+    }
+
+    /** Withdrawing something that is not being served is a client error, not a server fault. */
+    @ExceptionHandler(ProblemNotWithdrawableException.class)
+    ResponseEntity<ApiResponse<Void>> notWithdrawable(HttpServletRequest request,
+                                                     ProblemNotWithdrawableException failure) {
+        return respond(ApiError.INVALID_REQUEST, request, failure);
     }
 
     /** Both subclasses are more specific than InvalidArtifactException; Spring picks these first. */
