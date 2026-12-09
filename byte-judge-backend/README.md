@@ -33,7 +33,7 @@ start-services.ps1 将变量注入六个子进程，使用 -Xmx256m；应用日�
 | contest-model | 8084 | 9084/actuator/health |
 | judge-model | 8085 | 9085/actuator/health |
 
-本地所有 Java 和管理端口绑定 127.0.0.1。管理端口只暴露 health，无需鉴权且不显示细节；此为隔离本机开发约定。当前交付认证、最小管理员权限与题目草稿/测试数据登记；其他业务鉴权、生产部署和前端尚未实现，不能直接用于公开部署。judge 当前没有消费者或执行器，保持不接任务。
+本地所有 Java 和管理端口绑定 127.0.0.1。管理端口只暴露 health，无需鉴权且不显示细节；此为隔离本机开发约定。当前交付认证、最小管理员权限与题目草稿/测试数据登记；其他业务鉴权、生产部署和前端尚未实现，不能直接用于公开部署。judge 不接任务队列，只提供 `POST /internal/v1/executions` 一个内部执行入口，由题目服务的发布校验同步调用，契约见 [判题执行接口](../docs/backend/judge-execution-api.md)。
 
 基础设施：MySQL 3306、Redis 16379（避开本机已有 6379，可通过 REDIS_PORT 覆盖）、RabbitMQ 5672 / 管理 15672；Nacos API 8848、gRPC 9848、控制台 [本地控制台](http://127.0.0.1:8088/)。全部仅绑定回环。四个数据库 bj_user/problem/submission/contest 对应同名账号，口令分别独立；网关与 judge 无业务库账号。Nacos 使用 standalone + Derby，本地关闭鉴权。六服务使用注册发现；网关、用户和题目服务另通过 `spring.config.import` 导入必需的 Nacos Config，启动前按上面的独立步骤导入模板。环境、Data ID、Group、日志与故障恢复说明见 [Nacos 配置与运行材料](infra/nacos/README.md)。
 
@@ -68,7 +68,7 @@ smoke-test.ps1 失败抛错并返回非零。验证六服务 UP 和 Nacos 健康
 | user / problem / submission / contest | MVC、Validation、RestClient、Actuator、Nacos Discovery、LoadBalancer、Caffeine、MyBatis-Plus Boot4、MySQL、Flyway、Redis、AMQP |
 | user 额外 | Spring Security Crypto + Bouncy Castle，实现 Argon2id 管理员密码摘要；Nacos Config；Testcontainers MySQL/Redis/Nacos 为 test scope |
 | problem 额外 | common-web 共享会话 / Security 适配、Nacos Config；受保护文件卷与草稿迁移 |
-| judge | MVC、Validation、RestClient、Actuator、Nacos Discovery、LoadBalancer、Caffeine、AMQP；无 MySQL / Redis / Session 依赖 |
+| judge | MVC、Validation、RestClient、Actuator、Nacos Discovery、LoadBalancer、Caffeine、AMQP、common-core 响应契约；无 MySQL / Redis / Session 依赖 |
 | 六个启动模块测试 | Spring Boot Test、MVC Test，均为 test scope |
 
 MyBatis-Plus 固定 3.5.18，在根 POM 通过 mybatis-plus.version 和 BOM 管理，依据 [官方 Boot4 安装说明](https://baomidou.com/en/getting-started/install/)；分页解析插件仅在需要时由子模块显式引用，版本由同一 BOM 管理。MySQL Connector/J 固定 9.7.0，在根 POM 显式设置 mysql.version，由继承的 Spring Boot dependencyManagement 使用该属性统一管理。四个数据 owner 按需声明这两项依赖，网关、judge 和 common-core 不引入。MySQL 驱动、Flyway MySQL 扩展和 Caffeine 使用 runtime scope。
