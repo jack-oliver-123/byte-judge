@@ -28,6 +28,12 @@ const router = createRouter({
           component: () => import('@/views/ProblemsView.vue'),
           meta: { requiresAdmin: true, title: '题库管理' },
         },
+        {
+          path: 'users',
+          name: 'users',
+          component: () => import('@/views/UsersView.vue'),
+          meta: { requiresAdmin: true, title: '用户管理' },
+        },
       ],
     },
   ],

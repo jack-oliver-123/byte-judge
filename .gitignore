@@ -1,1 +1,23 @@
+# 本地工作区与工具状态
 .local/
+.alma/
+.alma-snapshots/
+/.claude/
+
+# 上游参考材料，只在本机对照用，不入库
+magpie-*.md
+
+# 日志：根 logs/ 按端落盘，其他位置的 *.log 也不入库
+logs/
+*.log
+
+# IDE 与系统文件（根级）
+/.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# 依赖、构建产物与缓存（子项目各有自己的规则，这里兜底）
+node_modules/
+dist/
+target/

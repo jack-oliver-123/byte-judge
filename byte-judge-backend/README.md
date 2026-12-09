@@ -41,7 +41,7 @@ start-services.ps1 将变量注入六个子进程，使用 -Xmx256m；应用日�
 
 smoke-test.ps1 失败抛错并返回非零。验证六服务 UP 和 Nacos 健康注册、四数据库账号可连接与跨库拒绝、Redis 认证 PING、RabbitMQ 认证管理 API，以及四条网关路由的下游 404 和唯一探针的目标服务访问记录。单独 404 不算通过。脚本最长等待服务 180 秒；网络调用有独立超时。
 
-网关按 docs/04 §2.3 显式配置四组 lb:// 路由，保留原始路径；没有服务名通配路由，judge、/internal/v1/** 和下游 Actuator 不匹配公共路由，返回 404。访问日志仅记录方法、路径和状态，本地探针用后可清理 log/<服务简称>/access，避免未来敏感参数进入日志。
+网关按 [架构设计](../docs/04.系统架构设计.md) §2.3 显式配置四组 lb:// 路由，保留原始路径；没有服务名通配路由，judge、/internal/v1/** 和下游 Actuator 不匹配公共路由，返回 404。访问日志仅记录方法、路径和状态，本地探针用后可清理 log/<服务简称>/access，避免未来敏感参数进入日志。
 
 ## 交付验收顺序
 
@@ -54,8 +54,8 @@ smoke-test.ps1 失败抛错并返回非零。验证六服务 UP 和 Nacos 健康
 5. **管理员初始化**：`java -jar ... --create-admin` 交互输入账户、密码与确认密码，成功退出码为 0 并输出 `ADMIN_CREATED`；不要把密码放进命令行、脚本或历史。
 6. **启动服务**：`./scripts/start-services.ps1`；网关、用户和题目服务从 Nacos 读取必需配置并完成健康注册。
 7. **底座冒烟**：`./scripts/smoke-test.ps1`，覆盖健康、注册、四库账号、Redis/RabbitMQ 与四条路由的下游证据；单独 404 或 Actuator UP 不算业务验收。
-8. **认证业务验收**：按[认证接口](docs/auth-api.md#powershell-调用)执行 GET CSRF 并保存 Cookie → 登录（提交 CSRF 头）→ `GET /users/me` → `GET /admin/users/me` → 退出。登录与退出后旧 CSRF 失效，必须重新获取；失败时读取统一响应中的 `code` 与 `requestId`。
-9. **故障与恢复**：按[依赖故障与恢复](docs/auth-api.md#依赖故障与恢复)在隔离环境暂停 Redis/MySQL 或停止用户实例，确认返回 503 且不建立身份；恢复后重新获取 CSRF 并完成合法流程。不要删除本地卷。
+8. **认证业务验收**：按[认证接口](../docs/backend/auth-api.md#powershell-调用)执行 GET CSRF 并保存 Cookie → 登录（提交 CSRF 头）→ `GET /users/me` → `GET /admin/users/me` → 退出。登录与退出后旧 CSRF 失效，必须重新获取；失败时读取统一响应中的 `code` 与 `requestId`。
+9. **故障与恢复**：按[依赖故障与恢复](../docs/backend/auth-api.md#依赖故障与恢复)在隔离环境暂停 Redis/MySQL 或停止用户实例，确认返回 503 且不建立身份；恢复后重新获取 CSRF 并完成合法流程。不要删除本地卷。
 10. **停止**：先 `./scripts/stop-services.ps1` 结束网关与用户服务，再 `docker compose --env-file .env.local stop` 停止基础设施；需要回收容器时用 `docker compose --env-file .env.local down`，只有明确不需要保留数据时才追加 `-v`。停止/重启后按第 2、6、8 步确认连接、路由与认证仍可用。
 
 权限、限频、跨实例、闲置、并发撤销和故障场景的自动化入口与已执行结果记录在下方各任务记录；构建、连接验证、底座冒烟与认证验收分别记录，未执行项会注明原因。
@@ -77,13 +77,13 @@ MyBatis-Plus 固定 3.5.18，在根 POM 通过 mybatis-plus.version 和 BOM 管�
 
 ## 管理员受控初始化
 
-初始化命令、输入规则、退出码、密码参数和测试方式见 [管理员受控初始化](docs/admin-initialization.md)。通过 `java -jar <用户服务制品> --create-admin` 进入独立非 Web 模式，从交互控制台或受控 UTF-8 标准输入读取凭据；正常启动不创建管理员。允许多个管理员，重复账户只报错，不覆盖密码、不提升已有普通用户。命令只装配数据库与密码处理所需组件，不启动网关、Nacos、Redis 或 RabbitMQ。
+初始化命令、输入规则、退出码、密码参数和测试方式见 [管理员受控初始化](../docs/backend/admin-initialization.md)。通过 `java -jar <用户服务制品> --create-admin` 进入独立非 Web 模式，从交互控制台或受控 UTF-8 标准输入读取凭据；正常启动不创建管理员。允许多个管理员，重复账户只报错，不覆盖密码、不提升已有普通用户。命令只装配数据库与密码处理所需组件，不启动网关、Nacos、Redis 或 RabbitMQ。
 
 该项测试使用独立临时 MySQL，不操作现有本地库。登录、当前身份查询与退出由下一节说明的 #7 切片实现；实时身份核验与最小管理员接口见 #8 记录；登录限频由 #10 实现。
 
 ## 登录、当前身份与退出
 
-接口协议、错误码、Cookie/CSRF 生命周期、管理员入口和手工调用步骤见 [登录、当前身份、退出与管理员权限接口](docs/auth-api.md)。网关与用户服务使用一致的 Redis Session 契约（indexed repository，命名空间 `byte-judge:session`，30 分钟闲置）；BJSESSION Cookie 在 local 显式关闭 Secure，其他环境默认 Secure。用户服务负责 CSRF 校验和登录/退出写入；网关仅转发 Cookie、CSRF 头和下游 Set-Cookie，既不读取也不写入会话（关闭 request-handled 事件并使用无操作 FlashMapManager），避免在用户服务轮换或撤销会话后回写残片。网关在转发前剥离客户端传入的 `X-User-*`、`X-Internal-*` 与 `Forwarded` / `X-Forwarded-*` 头，下游服务不会收到可伪造的身份头。`GET /api/v1/admin/users/me` 提供最小管理员身份入口；每个受保护请求都由用户服务按权威角色、账户状态和 `authEpoch` 实时核验，网关入口另经独立服务身份调用内部身份接口，浏览器管理员 Session 不能授权该内部接口。登录失败限频按规范化账户与可信来源独立执行，详见 [认证接口](docs/auth-api.md#登录失败限频)。
+接口协议、错误码、Cookie/CSRF 生命周期、管理员入口和手工调用步骤见 [登录、当前身份、退出与管理员权限接口](../docs/backend/auth-api.md)。网关与用户服务使用一致的 Redis Session 契约（indexed repository，命名空间 `byte-judge:session`，30 分钟闲置）；BJSESSION Cookie 在 local 显式关闭 Secure，其他环境默认 Secure。用户服务负责 CSRF 校验和登录/退出写入；网关仅转发 Cookie、CSRF 头和下游 Set-Cookie，既不读取也不写入会话（关闭 request-handled 事件并使用无操作 FlashMapManager），避免在用户服务轮换或撤销会话后回写残片。网关在转发前剥离客户端传入的 `X-User-*`、`X-Internal-*` 与 `Forwarded` / `X-Forwarded-*` 头，下游服务不会收到可伪造的身份头。`GET /api/v1/admin/users/me` 提供最小管理员身份入口；每个受保护请求都由用户服务按权威角色、账户状态和 `authEpoch` 实时核验，网关入口另经独立服务身份调用内部身份接口，浏览器管理员 Session 不能授权该内部接口。登录失败限频按规范化账户与可信来源独立执行，详见 [认证接口](../docs/backend/auth-api.md#登录失败限频)。
 
 认证请求日志由 common-web 的基础过滤器生成请求标识（非入口只接受合法格式的下游标识），写入响应头与 MDC，HTTP 完成日志包含请求 ID、方法、路径、状态和耗时，不含查询、请求体、Cookie 或凭据；入口总是重建 ID，下游仅接受一个长度 1～64 的字母/数字/下划线/短横线 ID。MVC 与 Security 错误出口都输出统一 `code/data/message/requestId/serverTime` 结构并保留真实 HTTP 状态。
 
@@ -93,7 +93,7 @@ Spring Security Web 与 Spring Session 的适配集中在 `common-web`，由网�
 
 ## 题目草稿与测试数据登记
 
-规格 002 的管理接口由题目服务持有，协议与字段见 [题目草稿接口](docs/problem-draft-api.md)：仅标题创建、永久题号、后台筛选与分页、完整字段 CAS 保存、未发布草稿逻辑删除，以及 SHA-256 寻址的测试数据登记。该切片不提供版本、发布或判题能力。网关与题目服务分别执行身份核验；题目服务通过自己的内部凭据调用用户服务，不读取用户库。成功管理写与审计在同一数据库事务中提交，详情预览另记管理访问审计。
+规格 002 的管理接口由题目服务持有，协议与字段见 [题目草稿接口](../docs/backend/problem-draft-api.md)：仅标题创建、永久题号、后台筛选与分页、完整字段 CAS 保存、未发布草稿逻辑删除，以及 SHA-256 寻址的测试数据登记与槽位维护（替换、删除、展示排序）。该切片不提供版本、发布或判题能力。网关与题目服务分别执行身份核验；题目服务通过自己的内部凭据调用用户服务，不读取用户库。成功管理写与审计在同一数据库事务中提交，详情预览另记管理访问审计。
 
 真实 HTTP 测试复用用户服务测试夹具，以独立 JVM 启动网关、用户与题目服务，并使用临时 MySQL / Redis / Nacos 和独立题目库、受保护文件目录。完整 `clean package` 先打包题目服务，再运行用户服务中的 `ProblemDraftFlowTest`，无需预留旧制品。单独执行该套件时先准备制品：
 
@@ -132,7 +132,7 @@ docker compose --env-file .env.local up -d --wait
 
 同次把 #6 的“正常 Web 启动”测试补上临时 Redis：用户服务现在按共享会话依赖 Redis，该测试原先只准备 MySQL。该命令路径仍不依赖 Redis，未向现有本地库写入数据。本次未重启本地六服务或重新执行全底座 `smoke-test.ps1`（注册、端口与路由未变）；会话并发撤销（#9）、实时身份核验、管理接口、限频与 CORS 未验证。
 
-2026-11-04，任务 #10：登录失败按规范化账户与可信来源独立执行 Redis 原子限频，默认 15 分钟固定窗口内 10 次失败触发 15 分钟限制；第 10 次仍为 401，后续为 `429/42900`，`Retry-After` 与 `data.retryAfterSeconds` 一致。成功不清零，重复受限请求不续期；来源由网关 socket 对端及用户服务显式可信代理边界确定。协议、信任配置和 PowerShell 阈值复现示例见 [认证接口](docs/auth-api.md#登录失败限频)。
+2026-11-04，任务 #10：登录失败按规范化账户与可信来源独立执行 Redis 原子限频，默认 15 分钟固定窗口内 10 次失败触发 15 分钟限制；第 10 次仍为 401，后续为 `429/42900`，`Retry-After` 与 `data.retryAfterSeconds` 一致。成功不清零，重复受限请求不续期；来源由网关 socket 对端及用户服务显式可信代理边界确定。协议、信任配置和 PowerShell 阈值复现示例见 [认证接口](../docs/backend/auth-api.md#登录失败限频)。
 
 同次在独立 worktree `feat/login-rate-limit` 使用 Java 21.0.11、Maven Wrapper 3.9.15：7 项新增真实 HTTP 验收全部通过（0 failure、0 error、0 skipped，2 分 56 秒），覆盖来源跨账户、账户跨实际来源及大小写/空白归一化、20 个并发失败恰好 10 个 401 与 10 个 429、伪造转发/内部来源头、成功不清零、短限制到期恢复且重复 429 不延长，以及非可信来源直连用户服务。网关与用户服务为独立 JVM，MySQL/Redis/Nacos 为独立临时容器；仅限制时长覆盖为 30 秒，阈值/窗口仍为 10/15m。另有 23 项聚焦测试全部通过（21 项用户服务、2 项网关，33 秒），包括真实 Redis 原子计数/TTL/并发、来源解析、生产默认值及 Redis 故障时认证失败关闭。固定窗口测试另以临时滑动窗口变体验证会按预期失败（剩余 4997ms 未小于原窗口 4891ms），确认用例能区分两种语义；生产实现已恢复并通过。
 
@@ -177,7 +177,7 @@ Java 21.0.11、Maven Wrapper 3.9.15 下执行 `mvnw clean package -B`，10 个 r
 
 自动验收使用 Java 21.0.11、Maven Wrapper 3.9.15，真实网关、两个共享同一制品/MySQL/Redis/Nacos 的用户服务进程（独立端口、日志目录和雪花 worker），MySQL 8.4.13、Redis 7.4.12、Nacos v3.3.0 均为临时容器。`CrossInstanceSessionTest` 9 项通过（89.9 秒）：同一 Cookie 的业务请求经 access log 请求标识分别命中两个实例且身份一致；运行实例实际应用 1800 秒默认闲置；退出只撤销当前会话并在两实例直连及网关均拒绝旧 Cookie；撤销记录为 32 字节摘要；协调“读取→退出完成→旧请求保存”后旧 Cookie 仍拒绝；把完整旧 Session 哈希写回 Redis 后仍拒绝；只含属性字段的残片哈希被当作未认证（401）而不是 500；禁用账户与递增 `authEpoch` 后下一次请求拒绝、恢复状态或回退认证版本均不复活、重新登录有效；实例重启后撤销仍有效。`SessionContractTest` 2 项通过（180.3 秒）：30 秒测试超时下闲置过期与活动续期边界，网关和直连一致，并断言运行实例使用该测试值。回归 `AuthenticationFlowTest` 32 项、`NacosRuntimeFlowTest` 5 项均通过。另做了保护移除反证：将 `isRevoked` 临时改为恒 false 后，完整旧 Session 用例以 200 而非 401 失败，确认该断言依赖持久撤销判定；随后恢复实现。
 
-跨实例分流需注意：网关的入口身份核验会额外消费一次负载均衡选择，因此在恰好两个实例时，连续受保护请求的业务代理可能固定落在同一奇偶实例。测试在两次业务请求间交替一个公开请求以观察两个实例；这不是粘性路由，两个进程始终存活且共享会话。手工复现、撤销/保留语义和接口影响见 [认证接口](docs/auth-api.md#会话撤销闲置与跨实例)。
+跨实例分流需注意：网关的入口身份核验会额外消费一次负载均衡选择，因此在恰好两个实例时，连续受保护请求的业务代理可能固定落在同一奇偶实例。测试在两次业务请求间交替一个公开请求以观察两个实例；这不是粘性路由，两个进程始终存活且共享会话。手工复现、撤销/保留语义和接口影响见 [认证接口](../docs/backend/auth-api.md#会话撤销闲置与跨实例)。
 
 随后在同一工作树以 Java 21.0.11 执行 `mvnw.cmd -B clean package`：11 个 reactor 项全部 SUCCESS，116 项测试全部通过（0 failure、0 error、0 skipped，16 分 09 秒），其中网关 10 项、用户服务 106 项；全量运行中 `CrossInstanceSessionTest` 9 项 143.4 秒、`SessionContractTest` 2 项 184.0 秒，`AuthenticationFlowTest` 32 项、`NacosRuntimeFlowTest` 5 项继续通过。输出位于 `log/build/auth9-full-package-review.log`。未重启本地六服务或重新执行全底座 `smoke-test.ps1`（注册、端口和路由未变）。
 
@@ -225,3 +225,29 @@ Java 21.0.11、Maven Wrapper 3.9.15 下执行 `mvnw.cmd -B clean package`：11 �
 2026-11-10，规格 002 / PR #20 规范建议修复：在认证接口文档中补齐 `problem` 内部身份核验调用方、独立凭据的持有服务与启动时轮换方式；把文件组数统计中重复的 SAMPLE/HIDDEN `CASE` 抽为 Mapper 共享 SQL 常量；将草稿保存与逻辑删除的重复参数组分别封装为 `application.command` 中的 `SaveDraftCommand` / `DeleteProblemCommand`，同步更新 Controller 和既有 `DraftServiceTest` 调用点。未改变 HTTP 契约、CAS/修订、删除幂等、审计或 V1～V4 迁移。实现复核曾发现共享 SQL 常量的文本块拼接语法错误，修正后通过反射核对生成的两条 SQL 与原查询一致；未增加测试数量。
 
 同日 Java 21.0.11 下执行 `mvnw.cmd -V -B clean package`（通过 `cmd.exe` 原生重定向保存输出）：11 个 reactor 项全部 SUCCESS，**222 项测试全部通过**（0 failure、0 error、0 skipped，19 分 05 秒）：公共模块 18、网关 10、题目服务 61、用户服务 133。真实网关题目验收 `ProblemDraftFlowTest` 11 项（94.06 秒）、草稿服务 12 项、认证 HTTP 32 项、跨实例会话 9 项、依赖故障 5 项、Nacos 运行时 5 项与会话契约 2 项均通过；输出位于 `log/build/pr20-review-fixes-clean-package-20261110.log`。本轮未修改注册、端口或网关路由，故未复跑六服务 `smoke-test.ps1`；生产部署、多实例雪花节点演练、检索性能和文件卷自动回收等既有未验证边界保持不变。
+
+2026-12-03，FR-12 测试数据槽位维护（替换、删除、排序）：题目服务新增 `PUT /admin/problems/{id}/draft/artifacts/{artifactId}`（multipart 仅 `file` + `expectedRevision`，槽位与 displayOrder 不变，旧摘要对象保留）、`DELETE .../artifacts/{artifactId}?expectedRevision=N`（物理删除清单行释放槽位，文件卷摘要对象不删）与 `PATCH .../draft/artifacts`（一次事务调整若干 displayOrder，返回按 `kind, displayOrder, caseOrder, id` 排序的完整清单）。三者复用既有管理员会话、CSRF、草稿修订 CAS、事务内审计与事务外摘要寻址落盘；清单读顺序改为 `kind, displayOrder, caseOrder, id`，已有行 displayOrder 默认 0 故旧顺序不变。审计新增 `ARTIFACT_REPLACE` / `ARTIFACT_DELETE` / `ARTIFACT_ORDER`，迁移 `V5__extend_problem_audit_events.sql` 放宽事件 CHECK；V1～V4 未修改。POST 登记行为与响应契约不变。
+
+聚焦验证（Java 21.0.11，日志位于 `logs/backend/`）：新增 `ArtifactMaintenanceServiceTest` 9 项全部通过（`test-maintenance.log`），覆盖事务外落盘后再锁定、超限不落盘、过期修订/未知清单/丢失修订竞争均不写清单且拒绝原因正确、删除不触达文件卷、排序逐项应用并返回新顺序、空/重复/越界排序负载在事务前拒绝。真实 HTTP 验收在 `ProblemDraftFlowTest` 增加 3 项并逐项单独运行通过（`test-delete.log` 137.8 秒、`test-reorder.log` 138.4 秒、`test-notfound.log` 179.5 秒），覆盖替换后清单槽位与修订、删除后同槽位以新 artifactId 重新登记、重排结果与详情一致，以及过期修订 409/40910 不产生可见修改、跨草稿与未知 artifactId 统一 404/40400、非法 artifactId 与排序体 400/40000；随后整套 `ProblemDraftFlowTest` 15 项全部通过（180.2 秒，`test-maintenance-full.log`），既有 12 项无回归。测试均使用独立临时 MySQL / Redis / Nacos 与独立 JVM，未重启或改动本地共享服务。
+
+未验证项：本轮未执行全量 `clean package`（共享题目服务正在为另一张卡联调，避免覆写其运行中的 boot JAR；`-Dspring-boot.repackage.classifier=exec` 可写 `-exec.jar` 而不动主制品），未复跑六服务 `smoke-test.ps1`（注册、端口与路由未变），未在真实浏览器或 B 端页面验证这三个接口（B 端上传由另一张卡负责）。生产部署、多实例雪花节点演练、检索性能与文件卷自动回收等既有未验证边界保持不变；替换后无引用的旧摘要对象与删除后的摘要对象仍按既有边界暂不自动清理。
+
+2026-12-04，第 2 张卡 `c_jzaxiw` 复验。基于当前未提交后端源码，在仓库 `.local/artifact-reverify-20261204/byte-judge-backend` 的隔离副本中使用 `C:\Develop\JDK\jdk21`（Java 21.0.11）。通过 `cmd.exe` 重定向以下命令的输出。
+
+```cmd
+mvnw.cmd -V -B -pl byte-judge-gateway,byte-judge-models/byte-judge-problem-model -am clean package -DskipTests
+mvnw.cmd -V -B -pl byte-judge-models/byte-judge-problem-model -am test -Dtest=ProblemAuditMigrationTest,ArtifactMaintenanceServiceTest -Dsurefire.failIfNoSpecifiedTests=false
+mvnw.cmd -V -B -pl byte-judge-models/byte-judge-user-model -am test -Dtest=ProblemDraftFlowTest -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+| 验证 | 实际结果 | 日志（相对仓库根目录） |
+| --- | --- | --- |
+| 网关和题目服务定向构建 | `BUILD SUCCESS` | `logs/backend/problem/artifact-reverify-build-20261204.log` |
+| `ProblemAuditMigrationTest` | 1 项通过，29.38 秒 | `logs/backend/problem/artifact-reverify-tests-20261204.log` |
+| `ArtifactMaintenanceServiceTest` | 9 项通过，0.381 秒 | `logs/backend/problem/artifact-reverify-tests-20261204.log` |
+| `ProblemDraftFlowTest` | 15 项通过，169.1 秒 | `logs/backend/problem/artifact-reverify-gateway-20261204.log` |
+| 测试资源核查 | 本轮测试容器均已回收，测试 JVM 均已退出 | `logs/backend/problem/artifact-reverify-cleanup-20261204.log` |
+
+25 项测试均为 0 失败、0 错误、0 跳过。迁移用例在独立 MySQL 8.4.13 上用 Flyway 迁到 V4，写入旧 `ARTIFACT_UPLOAD` 记录并确认 V4 拒绝新事件，然后在同一个库中仅应用 V5。升级后原记录各字段保留，5 种旧事件及替换、删除、排序 3 种新事件均可写。非法事件与非法结果分别被对应的 CHECK 以 MySQL 错误码 3819 拒绝。真实网关覆盖替换后的槽位与修订、删除后同槽重新登记、排序后的完整清单、过期修订 409/40910、跨草稿 404/40400 和原 POST 登记契约。同一批量排序请求先列出一个有效改动，再列出跨草稿条目，返回 404 后两份草稿的清单和修订均保持原值。三种维护成功事件也均有实际入库记录。
+
+测试使用一次性 MySQL、Redis、Nacos、独立服务 JVM 和隔离文件目录。各服务日志分别归档至 `logs/backend/{gateway,user,problem}/artifact-reverify-http-20261204/`。本地共享库和卷未参与复验。本轮未执行全后端 reactor 构建、六服务冒烟、现有共享库或生产环境的在线升级及 B 端浏览器验收。

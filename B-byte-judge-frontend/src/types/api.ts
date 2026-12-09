@@ -17,6 +17,35 @@ export interface CsrfToken {
   token: string
 }
 
+export type UserStatus = 'NORMAL' | 'DISABLED'
+
+export interface AdminUserItem {
+  id: string
+  account: string
+  nickname: string | null
+  phoneMasked: string | null
+  status: UserStatus
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface UserPage {
+  items: AdminUserItem[]
+  total: number
+  pageNum: number
+  pageSize: number
+}
+
+export interface PhoneRevealResult {
+  id: string
+  phone: string | null
+}
+
+export interface UserStatusReceipt {
+  id: string
+  status: UserStatus
+}
+
 export interface ProblemSummary {
   id: string
   problemNo: number

@@ -5,6 +5,8 @@ import com.jack.bytejudge.common.core.response.ApiResponse;
 import com.jack.bytejudge.common.web.CommonErrorAdvice;
 import com.jack.bytejudge.common.web.RequestLogFilter;
 import com.jack.bytejudge.user.account.domain.AccountInputException;
+import com.jack.bytejudge.user.adminuser.domain.InvalidUserManagementRequestException;
+import com.jack.bytejudge.user.adminuser.domain.UserNotFoundException;
 import com.jack.bytejudge.user.auth.domain.AlreadyAuthenticatedException;
 import com.jack.bytejudge.user.auth.domain.LoginRateLimitedException;
 import com.jack.bytejudge.user.auth.domain.NotAuthenticatedException;
@@ -88,5 +90,16 @@ public class WebErrorAdvice extends CommonErrorAdvice {
     @ExceptionHandler({AccountInputException.class, InvalidRequestException.class})
     ResponseEntity<ApiResponse<Void>> invalidInput(HttpServletRequest request) {
         return respond(ApiError.INVALID_REQUEST, request);
+    }
+
+    @ExceptionHandler(InvalidUserManagementRequestException.class)
+    ResponseEntity<ApiResponse<Void>> invalidManagementInput(HttpServletRequest request) {
+        return respond(ApiError.INVALID_REQUEST, request);
+    }
+
+    /** Missing and administrator-owned targets are deliberately indistinguishable. */
+    @ExceptionHandler(UserNotFoundException.class)
+    ResponseEntity<ApiResponse<Void>> missingUser(HttpServletRequest request) {
+        return respond(ApiError.NOT_FOUND, request);
     }
 }
