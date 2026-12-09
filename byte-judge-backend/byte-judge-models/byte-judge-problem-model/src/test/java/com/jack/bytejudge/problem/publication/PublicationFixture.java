@@ -24,6 +24,8 @@ import com.jack.bytejudge.problem.publication.application.port.ProblemVersionRep
 import com.jack.bytejudge.problem.publication.application.port.PublicationUnitOfWork;
 import com.jack.bytejudge.problem.publication.domain.model.ProblemVersion;
 import com.jack.bytejudge.problem.publication.domain.model.ProblemVersionStatus;
+import com.jack.bytejudge.problem.publication.domain.model.SnapshotState;
+import com.jack.bytejudge.problem.publication.domain.model.VersionSnapshot;
 import com.jack.bytejudge.problem.validation.application.port.ValidationRoundRepository;
 import com.jack.bytejudge.problem.validation.application.port.ValidationRoundRepository.CaseVerdict;
 import com.jack.bytejudge.problem.validation.application.port.ValidationRoundRepository.NewValidationCaseResult;
@@ -38,7 +40,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -229,6 +233,10 @@ public final class PublicationFixture {
      */
     public final class FakeVersions implements ProblemVersionRepository {
         public final List<ProblemVersion> rows = new ArrayList<>();
+        /** Snapshots keyed by version, mirroring the one-row-per-version primary key. */
+        public final Map<Long, VersionSnapshot> snapshots = new LinkedHashMap<>();
+        /** Counts snapshot writes so an idempotent publish can be shown not to repeat one. */
+        public int snapshotWrites;
         public Long currentVersionId;
 
         @Override
@@ -237,6 +245,30 @@ public final class PublicationFixture {
                     .filter(row -> currentVersionId != null && row.id() == currentVersionId)
                     .filter(ProblemVersion::isServed)
                     .findFirst();
+        }
+
+        @Override
+        public Optional<ProblemVersion> findByProblemAndVersionNo(long problemId, int versionNo) {
+            return rows.stream().filter(row -> row.versionNo() == versionNo).findFirst();
+        }
+
+        @Override
+        public Optional<ProblemVersion> findById(long versionId) {
+            return rows.stream().filter(row -> row.id() == versionId).findFirst();
+        }
+
+        @Override
+        public void insertSnapshot(VersionSnapshot snapshot) {
+            if (snapshots.putIfAbsent(snapshot.versionId(), snapshot) != null) {
+                throw new org.springframework.dao.DuplicateKeyException(
+                        "snapshot already exists for version " + snapshot.versionId());
+            }
+            snapshotWrites++;
+        }
+
+        @Override
+        public Optional<VersionSnapshot> findSnapshot(long versionId) {
+            return Optional.ofNullable(snapshots.get(versionId));
         }
 
         @Override
@@ -256,6 +288,7 @@ public final class PublicationFixture {
             rows.add(new ProblemVersion(version.id(), version.problemId(), version.versionNo(),
                     version.draftId(), version.draftRevision(), version.contentDigest(),
                     version.language(), version.environmentId(), version.validationRoundId(),
+                    SnapshotState.CAPTURED,
                     ProblemVersionStatus.PUBLISHED, version.operatorId(), version.publishedAt(),
                     null, null));
             currentVersionId = version.id();
@@ -271,7 +304,7 @@ public final class PublicationFixture {
                 }
                 rows.set(index, new ProblemVersion(row.id(), row.problemId(), row.versionNo(),
                         row.draftId(), row.draftRevision(), row.contentDigest(), row.language(),
-                        row.environmentId(), row.validationRoundId(),
+                        row.environmentId(), row.validationRoundId(), row.snapshotState(),
                         ProblemVersionStatus.WITHDRAWN, row.publishedById(), row.publishedAt(),
                         operatorId, at));
                 return true;
