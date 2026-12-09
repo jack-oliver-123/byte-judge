@@ -34,6 +34,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -305,7 +306,7 @@ class HttpValidationExecutorTest {
                 new ArtifactManifest(4L, "2".repeat(64), SAMPLE_OUTPUT.length(), "sample.out",
                         ArtifactKind.SAMPLE_OUTPUT, 1, 0));
         List<DraftProgram> programs = List.of(new DraftProgram(31L, 22L, ValidationLanguage.JAVA_21,
-                PROGRAM_DIGEST, SOURCE.length(), "Validation.java"));
+                PROGRAM_DIGEST, SOURCE.length(), "Validation.java", Instant.EPOCH));
         return new ValidationExecution(42L, 1000L, 22L, 7L, "9".repeat(64), "JAVA_21",
                 "java21-test", content, artifacts, programs, cases, new AdminActor(9L, "admin"),
                 "request-1");
