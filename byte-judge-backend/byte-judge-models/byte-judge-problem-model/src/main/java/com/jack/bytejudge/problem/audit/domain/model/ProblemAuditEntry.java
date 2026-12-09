@@ -89,6 +89,32 @@ public record ProblemAuditEntry(ProblemAuditEvent event, ProblemAuditOutcome out
                 operatorAccount, reason, problemId, requestId);
     }
 
+    public static ProblemAuditEntry programUploaded(long operatorId, String operatorAccount,
+                                                    long problemId, String requestId) {
+        return success(ProblemAuditEvent.PROGRAM_UPLOAD, operatorId, operatorAccount, "REGISTERED",
+                problemId, requestId);
+    }
+
+    public static ProblemAuditEntry programReplaced(long operatorId, String operatorAccount,
+                                                    long problemId, String requestId) {
+        return success(ProblemAuditEvent.PROGRAM_REPLACE, operatorId, operatorAccount, "REPLACED",
+                problemId, requestId);
+    }
+
+    public static ProblemAuditEntry programDeleted(long operatorId, String operatorAccount,
+                                                   long problemId, String requestId) {
+        return success(ProblemAuditEvent.PROGRAM_DELETE, operatorId, operatorAccount, "DELETED",
+                problemId, requestId);
+    }
+
+    /** Rejection of an upload, replacement or deletion attempt, classified by the same reasons. */
+    public static ProblemAuditEntry programChangeRejected(ProblemAuditEvent event, long operatorId,
+                                                          String operatorAccount, String reason,
+                                                          long problemId, String requestId) {
+        return new ProblemAuditEntry(event, ProblemAuditOutcome.REJECTED, operatorId,
+                operatorAccount, reason, problemId, requestId);
+    }
+
     public static ProblemAuditEntry validationStarted(long operatorId, String operatorAccount,
                                                       long problemId, String requestId) {
         return success(ProblemAuditEvent.VALIDATION_START, operatorId, operatorAccount, "STARTED",

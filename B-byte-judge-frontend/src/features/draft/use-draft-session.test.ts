@@ -318,4 +318,160 @@ describe('draft session', () => {
       'GET /api/v1/admin/problems/100',
     ])
   })
+
+  describe('artifact maintenance', () => {
+    const stored: ArtifactManifest = {
+      artifactId: '300',
+      kind: 'SAMPLE_INPUT',
+      caseOrder: 1,
+      displayOrder: 2,
+      fileName: 'sample.in',
+      byteSize: 3,
+      contentDigest: 'a'.repeat(64),
+    }
+    const withArtifact: ProblemDetail = { ...draft, artifacts: [stored] }
+
+    async function openWithArtifact() {
+      const session = createSession()
+      fetcher.mockResolvedValueOnce(envelope(withArtifact))
+      await session.load(draft.id)
+      return session
+    }
+
+    it('reads back the authoritative detail after a confirmed replacement', async () => {
+      const session = await openWithArtifact()
+      const replaced = { ...stored, contentDigest: 'b'.repeat(64), revision: 5 }
+      fetcher
+        .mockResolvedValueOnce(csrf())
+        .mockResolvedValueOnce(envelope(replaced))
+        .mockResolvedValueOnce(envelope({ ...withArtifact, revision: 5, artifacts: [replaced] }))
+
+      await session.artifacts.replace('300', new File([], 'new.in'))
+
+      expect(history()).toEqual([
+        'GET /api/v1/admin/problems/100',
+        'GET /api/v1/auth/csrf',
+        'PUT /api/v1/admin/problems/100/draft/artifacts/300',
+        'GET /api/v1/admin/problems/100',
+      ])
+      expect(session.artifacts.maintenanceMessage.value).toContain('替换文件已确认')
+      expect(session.artifacts.maintenancePending.value).toBe(false)
+      expect(session.editor.detail.value?.artifacts[0]?.contentDigest).toBe('b'.repeat(64))
+      expect(session.editor.frozen.value).toBe(false)
+    })
+
+    it('routes a stale deletion through the shared conflict review', async () => {
+      const session = await openWithArtifact()
+      session.editor.form.title = '本地修改'
+      const server = { ...withArtifact, revision: 5, title: '服务器修改', artifacts: [] }
+      fetcher
+        .mockResolvedValueOnce(csrf())
+        .mockResolvedValueOnce(envelope({ ...withArtifact, revision: 5 }, 409, 40910))
+        .mockResolvedValueOnce(envelope(server))
+
+      await session.artifacts.remove('300')
+
+      expect(session.review.conflict.value?.local).toMatchObject({ title: '本地修改' })
+      expect(session.review.conflict.value?.server.revision).toBe(5)
+      expect(session.artifacts.maintenanceMessage.value).toContain('本次维护被拒绝')
+      expect(session.artifacts.disabled.value).toBe(true)
+      expect(session.artifacts.maintenancePending.value).toBe(false)
+      expect(history()).toEqual([
+        'GET /api/v1/admin/problems/100',
+        'GET /api/v1/auth/csrf',
+        'DELETE /api/v1/admin/problems/100/draft/artifacts/300?expectedRevision=4',
+        'GET /api/v1/admin/problems/100',
+      ])
+    })
+
+    it('submits only changed orders with the revision confirmed by the readback', async () => {
+      const session = await openWithArtifact()
+      const updated = { ...stored, displayOrder: 7 }
+      fetcher
+        .mockResolvedValueOnce(csrf())
+        .mockResolvedValueOnce(envelope({ artifacts: [updated], revision: 5 }))
+        .mockResolvedValueOnce(envelope({ ...withArtifact, revision: 5, artifacts: [updated] }))
+
+      await session.artifacts.reorder([{ artifactId: '300', displayOrder: 7 }])
+
+      expect(fetcher).toHaveBeenCalledWith(
+        '/api/v1/admin/problems/100/draft/artifacts',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({
+            expectedRevision: 4,
+            items: [{ artifactId: '300', displayOrder: 7 }],
+          }),
+        }),
+      )
+      expect(session.editor.detail.value?.artifacts[0]?.displayOrder).toBe(7)
+      expect(session.artifacts.maintenanceMessage.value).toContain('调整展示顺序已确认')
+    })
+
+    it('refuses duplicate ids before any write', async () => {
+      const session = await openWithArtifact()
+      await session.artifacts.reorder([
+        { artifactId: '300', displayOrder: 3 },
+        { artifactId: '300', displayOrder: 4 },
+      ])
+      expect(session.artifacts.maintenanceMessage.value).toContain('重复')
+      expect(history()).toEqual(['GET /api/v1/admin/problems/100'])
+    })
+
+    it('refreshes the CSRF token and keeps the form after 40301', async () => {
+      const session = await openWithArtifact()
+      session.editor.form.title = '本地修改'
+      fetcher
+        .mockResolvedValueOnce(csrf())
+        .mockResolvedValueOnce(envelope(null, 403, 40301))
+        .mockResolvedValueOnce(envelope({ headerName: 'X-CSRF-TOKEN', token: 'fresh' }))
+
+      await session.artifacts.remove('300')
+
+      expect(session.artifacts.maintenanceMessage.value).toContain('安全凭据已更新')
+      expect(session.artifacts.maintenancePending.value).toBe(false)
+      expect(session.editor.form.title).toBe('本地修改')
+      expect(
+        history().filter((request) => request.startsWith('GET /api/v1/admin/problems/')),
+      ).toHaveLength(1)
+    })
+
+    it('keeps an unusable receipt pending and only retries the read', async () => {
+      const session = await openWithArtifact()
+      fetcher
+        .mockResolvedValueOnce(csrf())
+        .mockResolvedValueOnce(envelope({ ...stored, revision: '5' }))
+      fetcher.mockRejectedValueOnce(new Error('readback unavailable'))
+
+      await session.artifacts.replace('300', new File([], 'new.in'))
+
+      expect(session.artifacts.maintenancePending.value).toBe(true)
+      expect(session.editor.frozen.value).toBe(true)
+      expect(session.artifacts.maintenanceMessage.value).toContain('维护结果待确认')
+      fetcher.mockResolvedValueOnce(envelope(withArtifact))
+      await session.artifacts.recheckMaintenance()
+
+      expect(session.artifacts.maintenancePending.value).toBe(false)
+      expect(session.artifacts.maintenanceMessage.value).toContain('未显示本次替换文件生效')
+      expect(history().filter((request) => request.startsWith('PUT '))).toHaveLength(1)
+      expect(
+        history().filter((request) => request.startsWith('GET /api/v1/admin/problems/')),
+      ).toHaveLength(3)
+    })
+
+    it('reports an expired login without replaying or reading back', async () => {
+      const session = await openWithArtifact()
+      session.editor.form.title = '本地修改'
+      fetcher.mockResolvedValueOnce(csrf()).mockResolvedValueOnce(envelope(null, 401, 40100))
+
+      await session.artifacts.remove('300')
+
+      expect(session.recovery.authLost.value).toBe(true)
+      expect(session.artifacts.maintenanceMessage.value).toContain('登录已失效')
+      expect(session.editor.form.title).toBe('本地修改')
+      expect(
+        history().filter((request) => request.startsWith('GET /api/v1/admin/problems/')),
+      ).toHaveLength(1)
+    })
+  })
 })

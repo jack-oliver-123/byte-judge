@@ -18,7 +18,12 @@ import com.jack.bytejudge.problem.artifact.domain.ArtifactSlotOccupiedException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactStorageException;
 import com.jack.bytejudge.problem.artifact.domain.ArtifactTooLargeException;
 import com.jack.bytejudge.problem.artifact.domain.InvalidArtifactException;
+import com.jack.bytejudge.problem.program.domain.InvalidProgramException;
+import com.jack.bytejudge.problem.program.domain.ProgramNotFoundException;
+import com.jack.bytejudge.problem.program.domain.ProgramSlotOccupiedException;
+import com.jack.bytejudge.problem.program.domain.ProgramTooLargeException;
 import com.jack.bytejudge.problem.validation.domain.InvalidValidationResultException;
+import com.jack.bytejudge.problem.validation.domain.ValidationProgramMissingException;
 import com.jack.bytejudge.problem.validation.domain.ValidationRoundNotFoundException;
 import com.jack.bytejudge.problem.validation.domain.ValidationVersionConflictException;
 import com.jack.bytejudge.problem.validation.interfaces.http.vo.ValidationConflictView;
@@ -148,6 +153,39 @@ public final class ProblemErrorAdvice extends CommonErrorAdvice {
     ResponseEntity<ApiResponse<Void>> storageFailure(HttpServletRequest request,
                                                      ArtifactStorageException failure) {
         return respond(ApiError.SYSTEM_UNAVAILABLE, request, failure);
+    }
+
+    /** A program over the single-file bound is the same 413 category as an oversize test-data file. */
+    @ExceptionHandler(ProgramTooLargeException.class)
+    ResponseEntity<ApiResponse<Void>> programTooLarge(HttpServletRequest request,
+                                                     ProgramTooLargeException failure) {
+        return respond(ApiError.PAYLOAD_TOO_LARGE, request, failure);
+    }
+
+    /** Handles the parent of ProgramTooLargeException; Spring picks the subclass handler first. */
+    @ExceptionHandler(InvalidProgramException.class)
+    ResponseEntity<ApiResponse<Void>> invalidProgram(HttpServletRequest request,
+                                                    InvalidProgramException failure) {
+        return respond(ApiError.INVALID_REQUEST, request, failure);
+    }
+
+    @ExceptionHandler(ProgramSlotOccupiedException.class)
+    ResponseEntity<ApiResponse<Void>> occupiedProgramSlot(HttpServletRequest request,
+                                                          ProgramSlotOccupiedException failure) {
+        return respond(ApiError.INVALID_REQUEST, request, failure);
+    }
+
+    @ExceptionHandler(ProgramNotFoundException.class)
+    ResponseEntity<ApiResponse<Void>> missingProgram(HttpServletRequest request,
+                                                    ProgramNotFoundException failure) {
+        return respond(ApiError.NOT_FOUND, request, failure);
+    }
+
+    /** Starting a validation without the language's program is a client error, not a server fault. */
+    @ExceptionHandler(ValidationProgramMissingException.class)
+    ResponseEntity<ApiResponse<Void>> validationProgramMissing(
+            HttpServletRequest request, ValidationProgramMissingException failure) {
+        return respond(ApiError.VALIDATION_PROGRAM_REQUIRED, request, failure);
     }
 
     @ExceptionHandler(DraftArtifactSeam.DraftNotFoundException.class)

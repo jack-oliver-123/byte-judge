@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -59,7 +59,17 @@ const {
   registeredId: registeredArtifactId,
   register: registerArtifact,
   recheck: recheckArtifacts,
+  maintaining,
+  maintenanceMessage,
+  maintenancePending,
+  replace: replaceArtifact,
+  remove: deleteArtifact,
+  reorder: reorderArtifacts,
+  recheckMaintenance: recheckMaintenance,
 } = session.artifacts
+const artifactMessage = computed(() =>
+  [uploadMessage.value, maintenanceMessage.value].filter(Boolean).join(' '),
+)
 const {
   cacheNow,
   writing,
@@ -98,6 +108,10 @@ function copyAll() {
 function relogin() {
   cacheNow()
   router.push({ name: 'login', query: { redirect: route.fullPath, relogin: '1' } })
+}
+
+function onReplace(value: { artifactId: string; file: File }) {
+  return replaceArtifact(value.artifactId, value.file)
 }
 
 function onValidationConflict(requestId: string | null) {
@@ -172,7 +186,7 @@ onBeforeUnmount(() => {
     <Button v-if="!loading && !detail && authLost" type="button" @click="relogin"
       >重新登录并返回本页</Button
     >
-    <p v-if="conflict && uploadMessage" class="notice" role="status">{{ uploadMessage }}</p>
+    <p v-if="conflict && artifactMessage" class="notice" role="status">{{ artifactMessage }}</p>
     <ProblemConflictPanel
       v-if="detail && conflict"
       v-show="conflictVisible"
@@ -338,10 +352,16 @@ onBeforeUnmount(() => {
       :disabled="uploadDisabled"
       :busy="uploading"
       :can-refresh="!!uploadPending && !authLost"
-      :message="uploadMessage"
+      :message="artifactMessage"
       :registered-id="registeredArtifactId"
+      :maintenance-busy="maintaining"
+      :can-recheck-maintenance="!!maintenancePending && !authLost"
       @upload="registerArtifact"
       @refresh="recheckArtifacts"
+      @replace="onReplace"
+      @remove="deleteArtifact"
+      @reorder="reorderArtifacts"
+      @recheck-maintenance="recheckMaintenance"
     />
     <ProblemValidation
       v-if="detail"

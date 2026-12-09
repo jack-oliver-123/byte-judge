@@ -9,6 +9,8 @@ import com.jack.bytejudge.problem.artifact.domain.model.ArtifactManifest;
 import com.jack.bytejudge.problem.artifact.domain.repository.ArtifactManifestRepository;
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
 import com.jack.bytejudge.problem.audit.domain.model.ProblemAuditEntry;
+import com.jack.bytejudge.problem.program.domain.model.DraftProgram;
+import com.jack.bytejudge.problem.program.domain.repository.DraftProgramRepository;
 import com.jack.bytejudge.problem.validation.application.command.StartValidationCommand;
 import com.jack.bytejudge.problem.validation.application.command.WriteValidationResultCommand;
 import com.jack.bytejudge.problem.validation.application.port.ValidationExecution;
@@ -24,6 +26,7 @@ import com.jack.bytejudge.problem.validation.application.result.ValidationInvali
 import com.jack.bytejudge.problem.validation.application.result.ValidationLatest;
 import com.jack.bytejudge.problem.validation.application.result.ValidationRoundDetail;
 import com.jack.bytejudge.problem.validation.domain.InvalidValidationResultException;
+import com.jack.bytejudge.problem.validation.domain.ValidationProgramMissingException;
 import com.jack.bytejudge.problem.validation.domain.ValidationRoundNotFoundException;
 import com.jack.bytejudge.problem.validation.domain.ValidationVersionConflictException;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationCaseResult;
@@ -51,6 +54,7 @@ public final class ValidationService {
 
     private final ProblemDraftRepository drafts;
     private final ArtifactManifestRepository manifests;
+    private final DraftProgramRepository programs;
     private final ValidationRoundRepository rounds;
     private final ValidationExecutor executor;
     private final ValidationUnitOfWork unitOfWork;
@@ -59,19 +63,21 @@ public final class ValidationService {
     private final Clock clock;
 
     public ValidationService(ProblemDraftRepository drafts, ArtifactManifestRepository manifests,
-                             ValidationRoundRepository rounds, ValidationExecutor executor,
-                             ValidationUnitOfWork unitOfWork, ProblemAudit audit,
-                             IdentifierGenerator identifiers) {
-        this(drafts, manifests, rounds, executor, unitOfWork, audit, identifiers, Clock.systemUTC());
+                             DraftProgramRepository programs, ValidationRoundRepository rounds,
+                             ValidationExecutor executor, ValidationUnitOfWork unitOfWork,
+                             ProblemAudit audit, IdentifierGenerator identifiers) {
+        this(drafts, manifests, programs, rounds, executor, unitOfWork, audit, identifiers,
+                Clock.systemUTC());
     }
 
     /** Constructor for deterministic tests; production uses the system UTC clock. */
     public ValidationService(ProblemDraftRepository drafts, ArtifactManifestRepository manifests,
-                             ValidationRoundRepository rounds, ValidationExecutor executor,
-                             ValidationUnitOfWork unitOfWork, ProblemAudit audit,
-                             IdentifierGenerator identifiers, Clock clock) {
+                             DraftProgramRepository programs, ValidationRoundRepository rounds,
+                             ValidationExecutor executor, ValidationUnitOfWork unitOfWork,
+                             ProblemAudit audit, IdentifierGenerator identifiers, Clock clock) {
         this.drafts = drafts;
         this.manifests = manifests;
+        this.programs = programs;
         this.rounds = rounds;
         this.executor = executor;
         this.unitOfWork = unitOfWork;
@@ -80,7 +86,17 @@ public final class ValidationService {
         this.clock = clock;
     }
 
+    /** Audit the missing-program rejection after the start transaction has rolled back. */
     public StartedValidation start(StartValidationCommand command) {
+        try {
+            return startOrThrow(command);
+        } catch (ValidationProgramMissingException rejected) {
+            rejectStartForMissingProgram(command);
+            throw rejected;
+        }
+    }
+
+    private StartedValidation startOrThrow(StartValidationCommand command) {
         // Validation of language happens before any lock so a bad request cannot mutate anything.
         ValidationLanguage language = ValidationLanguage.parse(command.language());
         String environmentId = requireEnvironmentId(command.environmentId());
@@ -92,16 +108,19 @@ public final class ValidationService {
             if (detail.deleted()) {
                 throw new ValidationRoundNotFoundException();
             }
+            // Both reads serve the frozen snapshot and the conflict echo, so the digest the caller
+            // receives on a stale revision is computed from exactly the same input.
+            List<ArtifactManifest> artifacts = manifests.findLiveByDraftId(detail.draft().id());
+            List<DraftProgram> draftPrograms = programs.findByDraftId(detail.draft().id());
             if (detail.draft().revision() != command.expectedRevision()) {
-                String digest = ValidationContentDigest.compute(detail.draft().content(),
-                        manifests.findLiveByDraftId(detail.draft().id()), language.name(),
-                        environmentId);
+                String digest = ValidationContentDigest.compute(detail.draft().content(), artifacts,
+                        draftPrograms, language.name(), environmentId);
                 throw new ValidationVersionConflictException(detail.draft().revision(), digest);
             }
-            List<ArtifactManifest> artifacts = manifests.findLiveByDraftId(detail.draft().id());
+            requireProgram(draftPrograms, language);
             requireCompleteTestData(artifacts);
             String digest = ValidationContentDigest.compute(detail.draft().content(), artifacts,
-                    language.name(), environmentId);
+                    draftPrograms, language.name(), environmentId);
             Instant now = clock.instant();
             int roundNo = rounds.nextRoundNo(detail.draft().id(), detail.draft().revision(), digest,
                     language.name(), environmentId);
@@ -114,14 +133,14 @@ public final class ValidationService {
             audit.record(ProblemAuditEntry.validationStarted(command.actor().userId(),
                     command.actor().account(), command.problemId(), command.requestId()));
             return new Frozen(roundId, detail.draft().id(), detail.draft().revision(), digest,
-                    detail.draft().content(), artifacts);
+                    detail.draft().content(), artifacts, draftPrograms);
         });
 
         ValidationStatus status = ValidationStatus.RUNNING;
         try {
             executor.dispatch(new ValidationExecution(frozen.roundId(), command.problemId(),
                     frozen.draftId(), frozen.revision(), frozen.digest(), language.name(),
-                    environmentId, frozen.content(), frozen.artifacts()));
+                    environmentId, frozen.content(), frozen.artifacts(), frozen.programs()));
         } catch (RuntimeException dispatchFailure) {
             // The round is already committed as RUNNING. Without a terminal write-back it would
             // never finish (spec 004 acceptance 4); finish it here. No exception escapes to HTTP.
@@ -151,6 +170,16 @@ public final class ValidationService {
         });
     }
 
+    private void rejectStartForMissingProgram(StartValidationCommand command) {
+        try {
+            audit.record(ProblemAuditEntry.validationStartRejected(command.actor().userId(),
+                    command.actor().account(), "PROGRAM_MISSING", command.problemId(),
+                    command.requestId()));
+        } catch (RuntimeException ignored) {
+            // The primary outcome is already determined; leave it untouched.
+        }
+    }
+
     public void writeResult(WriteValidationResultCommand command) {
         unitOfWork.execute(() -> {
             ProblemDetailRecord detail = drafts.lockDetail(command.problemId())
@@ -172,7 +201,8 @@ public final class ValidationService {
                     && command.environmentId().equals(round.environmentId())
                     && round.contentDigest().equals(ValidationContentDigest.compute(
                             detail.draft().content(), manifests.findLiveByDraftId(detail.draft().id()),
-                            round.language(), round.environmentId()));
+                            programs.findByDraftId(detail.draft().id()), round.language(),
+                            round.environmentId()));
             if (!matches) {
                 rejectResult(round, detail, command, now);
                 return null;
@@ -200,9 +230,6 @@ public final class ValidationService {
     /** The three-way comparison failed: the result is void, never promoted to PASSED/FAILED. */
     private void rejectResult(ValidationRound round, ProblemDetailRecord detail,
                               WriteValidationResultCommand command, Instant now) {
-        String digest = ValidationContentDigest.compute(detail.draft().content(),
-                manifests.findLiveByDraftId(detail.draft().id()), round.language(),
-                round.environmentId());
         rounds.finishRound(round.id(), ValidationStatus.INVALIDATED, null, "STALE", now,
                 command.actor().userId());
         adminOrSystemAudit(command.actor(), detail, command, "RESULT_STALE");
@@ -245,6 +272,19 @@ public final class ValidationService {
             throw new DraftValidationException("A valid environmentId is required.");
         }
         return environmentId;
+    }
+
+    /**
+     * FR-12: the program is what verifies the test points, so a language without one cannot be
+     * validated. Rejecting before the round is written keeps the draft out of a RUNNING state that
+     * nothing could ever finish.
+     */
+    private static void requireProgram(List<DraftProgram> draftPrograms, ValidationLanguage language) {
+        boolean present = draftPrograms.stream()
+                .anyMatch(program -> program.language() == language);
+        if (!present) {
+            throw new ValidationProgramMissingException(language.name());
+        }
     }
 
     private static void requireCompleteTestData(List<ArtifactManifest> artifacts) {
@@ -308,5 +348,5 @@ public final class ValidationService {
 
     private record Frozen(long roundId, long draftId, long revision, String digest,
                           com.jack.bytejudge.problem.admin.domain.model.DraftContent content,
-                          List<ArtifactManifest> artifacts) {}
+                          List<ArtifactManifest> artifacts, List<DraftProgram> programs) {}
 }

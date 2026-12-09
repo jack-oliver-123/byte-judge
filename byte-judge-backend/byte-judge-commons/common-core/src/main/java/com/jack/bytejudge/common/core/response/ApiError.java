@@ -3,6 +3,7 @@ package com.jack.bytejudge.common.core.response;
 public enum ApiError {
     INVALID_REQUEST(40000, 400, "Invalid request"),
     ARTIFACT_GROUP_LIMIT_EXCEEDED(40001, 400, "Test-case group limit exceeded"),
+    VALIDATION_PROGRAM_REQUIRED(40002, 400, "A JAVA_21 validation program is required for this draft"),
     NOT_AUTHENTICATED(40100, 401, "Authentication required"),
     INVALID_CREDENTIALS(40101, 401, "Invalid account or password"),
     ACCESS_DENIED(40300, 403, "Access denied"),
