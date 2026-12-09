@@ -1,1 +1,4 @@
 .local/
+.alma-snapshots
+.alma/
+logs/
