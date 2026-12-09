@@ -124,11 +124,54 @@ DRAFT --发布--> PUBLISHED --下架--> DRAFT --逻辑删除--> DELETED
 
 ## 6. 明确未做与风险
 
-- **版本不含内容快照**：只绑定修订号 + 指纹 + 语言环境 + 轮次，没有复制题面文本、测试数据清单与程序字节。
-  因此「发布后旧版本继续服务」尚未闭环：草稿被继续编辑后，服务端无法用版本行重建当时的题面与数据。
-  下一片若要让 C 端/判题读取固定版本，需要版本清单表（架构 04 §7.2 的「版本清单」）或草稿快照，
-  这是本切片最大的未验证项。
+- ~~**版本不含内容快照**~~：已由 §7 的 V9 补齐（2026-12-09）。版本行现在带不可变内容快照，
+  旧版本可按摘要独立读出；但读取目前只有服务层入口，没有 HTTP 接口，C 端与判题读取固定版本仍属下一片。
 - 草稿字段保存（`PATCH /draft`）目前不检查 `status='PUBLISHED'`，而测试数据与程序写入走 `lockLiveDraft`（要求 DRAFT），
   两者不一致。FR-11 的「编辑已发布版本应生成新草稿」需要独立切片处理。
 - 赛事占用（BR-08 的「未结束赛事占用时禁止破坏性操作」）不在本切片，发布/下架目前不检查占用。
 - 容器测试（V1→V8 增量升级、闸门真实 SQL）本切片只写不跑，清单见交付报告。
+
+## 7. V9：版本内容快照（2026-12-09 增补）
+
+FR-11 要求「旧发布版本继续服务」。V8 只冻结了**发布的是哪一份内容**（`draftRevision` + `contentDigest` +
+`language` + `environmentId` + `validationRoundId`），草稿一经继续编辑，这些信息就重建不出当时的题面与数据。
+V9 补上缺失的物料。
+
+### 7.1 三张不可变表
+
+| 表 | 主键 | 内容 |
+| --- | --- | --- |
+| `problem_version_snapshot` | `versionId` | 标题、题面、输入/输出说明、难度、标签（JSON）、CPU/墙钟时限、内存限制、语言、环境标识、必须能被重算复现的 `contentDigest` |
+| `problem_version_artifact` | `(versionId, kind, caseOrder)` | `artifactId`、`displayOrder`、`contentDigest`、`byteSize`、`fileName` |
+| `problem_version_program` | `(versionId, language)` | `programId`、`contentDigest`、`byteSize`、`fileName` |
+
+**不复制字节**：测试数据与校验程序本来就在内容寻址卷上按摘要寻址（`objects/<ab>/<cd>/<digest>`），
+快照只存摘要、大小与展示名。同一份文件被多个版本共享时只存一份，快照大小不随文件大小增长。
+`artifactId` / `programId` 不是内容，但冻结指纹（§D2.3）包含它，所以快照必须保留，否则重算不出它本该证明的指纹。
+
+### 7.2 存量版本标记为不可读
+
+`problem_version` 增加 `snapshotState`（`CAPTURED` / `UNRECOVERABLE`）。V9 之前发布的版本没有快照，
+而用当前草稿「补」一份只有草稿确实未变时才正确——唯一的证明方式是重算指纹，而重算恰恰需要缺失的那些行。
+伪造快照会服务从未被校验过的内容，比报错更糟，因此存量行一律标记 `UNRECOVERABLE`，默认值随后切回 `CAPTURED`。
+
+### 7.3 读取与不可变守卫
+
+`ProblemVersionSnapshotService` 提供 `readServed(problemId)`、`read(problemId, versionNo)`、
+`readProgram(versionId, language)`，返回 `PublishedContent`（快照 + 已解析的测试点与程序字节 + 重算摘要）。
+
+三道闸，任一失败都抛 `UnreadableVersionException`（`LEGACY_UNRECOVERABLE` / `SNAPSHOT_MISSING` / `DIGEST_MISMATCH`）
+或 `ArtifactStorageException`，**绝不回退当前草稿**：
+
+1. `snapshotState == CAPTURED`；
+2. 用快照重算的摘要等于版本行上的 `contentDigest`；
+3. `ArtifactStore.read(digest, byteSize)` 如实校验摘要与大小。
+
+不可变性不加数据库触发器（触发器分不清应用写入与运维修复，静默回滚比测试变红更糟），
+改由 `ProblemVersionSnapshotImmutabilityTest` 读 mapper 注解守卫：快照表只允许 INSERT 与 SELECT。
+
+### 7.4 仍未闭环
+
+- **没有 HTTP 读接口**：读取只在服务层，C 端与判题按版本取内容仍需一片。
+- **字节保留策略未变**：逻辑删除不动字节对象；若将来引入清理，被旧版本引用的对象不能被回收。
+- **版本清理路径不存在**：快照随版本数线性增长（仅元数据，不含字节）。

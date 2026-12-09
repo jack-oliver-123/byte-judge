@@ -2,10 +2,12 @@ package com.jack.bytejudge.problem.config;
 
 import com.baomidou.mybatisplus.core.incrementer.IdentifierGenerator;
 import com.jack.bytejudge.problem.admin.domain.repository.ProblemDraftRepository;
+import com.jack.bytejudge.problem.artifact.application.port.ArtifactStore;
 import com.jack.bytejudge.problem.artifact.domain.repository.ArtifactManifestRepository;
 import com.jack.bytejudge.problem.audit.application.port.ProblemAudit;
 import com.jack.bytejudge.problem.program.domain.repository.DraftProgramRepository;
 import com.jack.bytejudge.problem.publication.application.ProblemPublicationService;
+import com.jack.bytejudge.problem.publication.application.ProblemVersionSnapshotService;
 import com.jack.bytejudge.problem.publication.application.port.ProblemVersionRepository;
 import com.jack.bytejudge.problem.publication.application.port.PublicationUnitOfWork;
 import com.jack.bytejudge.problem.publication.infrastructure.persistence.mapper.ProblemVersionMapper;
@@ -43,5 +45,16 @@ public class ProblemPublicationConfiguration {
             ProblemAudit audit, PublicationUnitOfWork unitOfWork, IdentifierGenerator identifiers) {
         return new ProblemPublicationService(drafts, manifests, programs, rounds, versions, audit,
                 unitOfWork, identifiers);
+    }
+
+    /**
+     * Read side of the snapshot: a published version is served from its own frozen content, with
+     * the bytes resolved through the same content-addressed store the validation executor reads.
+     */
+    @Bean
+    ProblemVersionSnapshotService problemVersionSnapshotService(ProblemVersionRepository versions,
+            ArtifactManifestRepository manifests, DraftProgramRepository programs,
+            ArtifactStore store) {
+        return new ProblemVersionSnapshotService(versions, manifests, programs, store);
     }
 }

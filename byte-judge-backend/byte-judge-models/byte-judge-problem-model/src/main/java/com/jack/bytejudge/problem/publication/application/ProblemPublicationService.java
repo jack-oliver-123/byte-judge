@@ -23,6 +23,8 @@ import com.jack.bytejudge.problem.publication.domain.PublicationGateReason;
 import com.jack.bytejudge.problem.publication.domain.PublishGateException;
 import com.jack.bytejudge.problem.publication.domain.model.ProblemVersion;
 import com.jack.bytejudge.problem.publication.domain.model.ProblemVersionStatus;
+import com.jack.bytejudge.problem.publication.domain.model.SnapshotState;
+import com.jack.bytejudge.problem.publication.domain.model.VersionSnapshot;
 import com.jack.bytejudge.problem.validation.application.port.ValidationRoundRepository;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationContentDigest;
 import com.jack.bytejudge.problem.validation.domain.model.ValidationLanguage;
@@ -54,6 +56,19 @@ public final class ProblemPublicationService {
     private final PublicationUnitOfWork unitOfWork;
     private final IdentifierGenerator identifiers;
     private final Clock clock;
+    /**
+     * Builds the frozen content written alongside the version row. A seam keeps the publish path
+     * testable without the volume and lets the snapshot logic live in one place.
+     */
+    private final VersionSnapshotBuilder snapshotBuilder;
+
+    /** Builds the snapshot written by a successful publish. */
+    @FunctionalInterface
+    public interface VersionSnapshotBuilder {
+        VersionSnapshot build(long versionId, ProblemDetailRecord detail,
+                              List<ArtifactManifest> artifacts, List<DraftProgram> programs,
+                              String language, String environmentId, String contentDigest);
+    }
 
     public ProblemPublicationService(ProblemDraftRepository drafts,
                                      ArtifactManifestRepository manifests,
@@ -63,7 +78,7 @@ public final class ProblemPublicationService {
                                      PublicationUnitOfWork unitOfWork,
                                      IdentifierGenerator identifiers) {
         this(drafts, manifests, programs, rounds, versions, audit, unitOfWork, identifiers,
-                Clock.systemUTC());
+                Clock.systemUTC(), defaultSnapshotBuilder());
     }
 
     /** Constructor for deterministic tests; production uses the system UTC clock. */
@@ -74,6 +89,19 @@ public final class ProblemPublicationService {
                                      ProblemVersionRepository versions, ProblemAudit audit,
                                      PublicationUnitOfWork unitOfWork,
                                      IdentifierGenerator identifiers, Clock clock) {
+        this(drafts, manifests, programs, rounds, versions, audit, unitOfWork, identifiers, clock,
+                defaultSnapshotBuilder());
+    }
+
+    /** Full constructor, used to inject the snapshot builder explicitly. */
+    public ProblemPublicationService(ProblemDraftRepository drafts,
+                                     ArtifactManifestRepository manifests,
+                                     DraftProgramRepository programs,
+                                     ValidationRoundRepository rounds,
+                                     ProblemVersionRepository versions, ProblemAudit audit,
+                                     PublicationUnitOfWork unitOfWork,
+                                     IdentifierGenerator identifiers, Clock clock,
+                                     VersionSnapshotBuilder snapshotBuilder) {
         this.drafts = drafts;
         this.manifests = manifests;
         this.programs = programs;
@@ -83,6 +111,16 @@ public final class ProblemPublicationService {
         this.unitOfWork = unitOfWork;
         this.identifiers = identifiers;
         this.clock = clock;
+        this.snapshotBuilder = snapshotBuilder;
+    }
+
+    /**
+     * The production builder. It is the same pure conversion
+     * {@link ProblemVersionSnapshotService#build} performs, factored onto the snapshot type so the
+     * publish path needs no volume and there is only one definition of what a snapshot contains.
+     */
+    private static VersionSnapshotBuilder defaultSnapshotBuilder() {
+        return VersionSnapshot::capture;
     }
 
     /** Publishes the current draft, or answers idempotently when the same version is already served. */
@@ -128,6 +166,12 @@ public final class ProblemPublicationService {
         versions.insert(new NewProblemVersion(versionId, command.problemId(), versionNo,
                 detail.draft().id(), revision, digest, language.name(), environmentId, proof.id(),
                 command.actor().userId(), now));
+        // The snapshot is written in the same transaction, from the very rows the fingerprint was
+        // computed from, so the version row and the content it freezes become visible together.
+        // Without it the version row survives the next draft edit but the content does not, which
+        // is exactly the FR-11 gap V9 closes.
+        versions.insertSnapshot(snapshotBuilder.build(versionId, detail, artifacts, draftPrograms,
+                language.name(), environmentId, digest));
         if (!versions.attachPublishedVersion(command.problemId(), versionId, now)) {
             // The row lock makes this unreachable in practice; refusing beats publishing twice.
             throw new PublishGateException(PublicationGateReason.ALREADY_PUBLISHED, revision, digest);
@@ -137,6 +181,7 @@ public final class ProblemPublicationService {
         return new PublicationState(command.problemId(), detail.problemNo(), ProblemStatus.PUBLISHED,
                 new ProblemVersion(versionId, command.problemId(), versionNo, detail.draft().id(),
                         revision, digest, language.name(), environmentId, proof.id(),
+                        SnapshotState.CAPTURED,
                         ProblemVersionStatus.PUBLISHED, command.actor().userId(), now, null, null),
                 false);
     }
@@ -228,6 +273,7 @@ public final class ProblemPublicationService {
                 new ProblemVersion(served.id(), served.problemId(), served.versionNo(),
                         served.draftId(), served.draftRevision(), served.contentDigest(),
                         served.language(), served.environmentId(), served.validationRoundId(),
+                        served.snapshotState(),
                         ProblemVersionStatus.WITHDRAWN, served.publishedById(), served.publishedAt(),
                         operatorId, now),
                 false);
