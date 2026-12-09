@@ -1,16 +1,26 @@
 import { request } from '@/api/http'
 import {
   isCreateProblemResult,
+  isDeleteReceipt,
   isDeleteProblemResult,
   isProblemDetail,
   isProblemPage,
+  isReplaceReceipt,
+  isReorderReceipt,
   isUploadReceipt,
   type ArtifactUploadReceipt,
   type CreateProblemResult,
   type DeleteProblemResult,
 } from '@/api/problem-payload'
 import { ApiCode, hasApiCode } from '@/lib/error-action'
-import type { ProblemDetail, ProblemPage } from '@/types/api'
+import type {
+  ArtifactChangeReceipt,
+  ArtifactDeletionReceipt,
+  ArtifactOrderItem,
+  ArtifactReorderReceipt,
+  ProblemDetail,
+  ProblemPage,
+} from '@/types/api'
 
 export interface ProblemQuery {
   title?: string
@@ -99,6 +109,56 @@ export function uploadArtifact(
     `/admin/problems/${id}/draft/artifacts`,
     { method: 'POST', body, headers, signal: AbortSignal.timeout(30000) },
     isUploadReceipt,
+  )
+}
+
+/** Replaces the bytes of an existing slot; its kind, case order and display order stay fixed. */
+export function replaceArtifact(
+  id: string,
+  artifactId: string,
+  file: File,
+  expectedRevision: number,
+  headers: Record<string, string>,
+): Promise<ArtifactChangeReceipt> {
+  const body = new FormData()
+  body.set('file', file)
+  body.set('expectedRevision', String(expectedRevision))
+  return request(
+    `/admin/problems/${id}/draft/artifacts/${encodeURIComponent(artifactId)}`,
+    { method: 'PUT', body, headers, signal: AbortSignal.timeout(30000) },
+    isReplaceReceipt,
+  )
+}
+
+export function deleteArtifact(
+  id: string,
+  artifactId: string,
+  expectedRevision: number,
+  headers: Record<string, string>,
+): Promise<ArtifactDeletionReceipt> {
+  const query = new URLSearchParams({ expectedRevision: String(expectedRevision) })
+  return request(
+    `/admin/problems/${id}/draft/artifacts/${encodeURIComponent(artifactId)}?${query}`,
+    { method: 'DELETE', headers, signal: AbortSignal.timeout(30000) },
+    isDeleteReceipt,
+  )
+}
+
+export function reorderArtifacts(
+  id: string,
+  items: ArtifactOrderItem[],
+  expectedRevision: number,
+  headers: Record<string, string>,
+): Promise<ArtifactReorderReceipt> {
+  return request(
+    `/admin/problems/${id}/draft/artifacts`,
+    {
+      method: 'PATCH',
+      body: { expectedRevision, items },
+      headers,
+      signal: AbortSignal.timeout(30000),
+    },
+    isReorderReceipt,
   )
 }
 
