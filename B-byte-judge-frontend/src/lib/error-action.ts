@@ -3,6 +3,7 @@ import { ApiError } from '@/api/http'
 export const ApiCode = {
   BadRequest: 40000,
   CaseLimit: 40001,
+  CurrentPasswordMismatch: 40003,
   Unauthenticated: 40100,
   Forbidden: 40300,
   CsrfInvalid: 40301,
@@ -22,6 +23,10 @@ export function hasApiCode<C extends ApiCode>(
 
 const actions = {
   [ApiCode.BadRequest]: { kind: 'bad-request', message: '服务器拒绝了' },
+  [ApiCode.CurrentPasswordMismatch]: {
+    kind: 'current-password-mismatch',
+    message: '当前密码不正确',
+  },
   [ApiCode.CaseLimit]: {
     kind: 'case-limit',
     message: '样例与隐藏数据已满 20 组，仍可补齐已有组的另一侧。',
