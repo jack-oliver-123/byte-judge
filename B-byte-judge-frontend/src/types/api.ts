@@ -10,9 +10,6 @@ export interface AuthIdentity {
   userId: string
   account: string
   role: 'admin' | 'user'
-  nickname?: string | null
-  bio?: string | null
-  phoneMasked?: string | null
 }
 
 export interface CsrfToken {

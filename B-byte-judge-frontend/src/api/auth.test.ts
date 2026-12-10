@@ -16,9 +16,6 @@ const identity = {
   userId: '1',
   account: 'admin',
   role: 'admin',
-  nickname: '管理员',
-  bio: '后端工程师',
-  phoneMasked: '138****8000',
 }
 
 function mockFetch() {
@@ -41,13 +38,13 @@ describe('auth identity', () => {
     vi.unstubAllGlobals()
   })
 
-  it('accepts expanded login identity', async () => {
+  it('accepts login identity with the real contract fields', async () => {
     mockFetch()
     await expect(login('admin', 'password')).resolves.toEqual(identity)
   })
 
-  it('accepts expanded restored identity', async () => {
+  it('accepts restored identity with the real contract fields', async () => {
     mockFetch()
-    await expect(getMe()).resolves.toMatchObject({ userId: '1', bio: '后端工程师' })
+    await expect(getMe()).resolves.toEqual(identity)
   })
 })
