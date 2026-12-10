@@ -5,7 +5,7 @@ function envelope<T>(data: T, code = 0): Record<string, unknown> {
   return { code, data, message: 'ok', requestId: 'req-1', serverTime: '2026-01-01T00:00:00Z' }
 }
 
-const isUnknown = (_value: unknown): _value is unknown => true
+const isUnknown = (value: unknown): value is unknown => true
 
 describe('request<T>', () => {
   beforeEach(() => {
@@ -48,7 +48,8 @@ describe('request<T>', () => {
     expect(headers).toEqual({ 'X-CSRF': 'abc' })
     await request('/write', { method: 'POST', body: { x: 1 }, headers }, isUnknown)
 
-    const init = fetchMock.mock.calls[1]![1]!
+    const call = fetchMock.mock.calls[1]!
+    const init = call[1] as RequestInit
     expect(init.credentials).toBe('include')
     expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
     expect((init.headers as Record<string, string>)['X-CSRF']).toBe('abc')
