@@ -74,6 +74,36 @@ public final class VerdictClassifier {
         return fileId == null || fileId.isBlank() ? null : fileId;
     }
 
+    /**
+     * Classifies a user RUN: the same platform/resource checks as a validation point, but with no
+     * expected output, so normal completion is AC ("run completed") rather than a BR-03 comparison.
+     */
+    public PointResult classifyUserRun(RunResult result, ResourceLimits limits) {
+        if (result == null) {
+            return PointResult.of(ExecutionVerdict.SE, null, "the sandbox returned no run result");
+        }
+        String summary = summaryOf(result);
+        if (INTERNAL_ERROR.equals(result.status())) {
+            return PointResult.of(ExecutionVerdict.SE, summary, "sandbox internal error");
+        }
+        if (FILE_ERROR.equals(result.status()) || mentionsMissingExecutable(result.error())) {
+            return PointResult.of(ExecutionVerdict.SE, summary, "environment missing");
+        }
+        if (memoryExceeded(result, limits)) {
+            return PointResult.of(ExecutionVerdict.MLE, summary, "peak memory exceeded the limit");
+        }
+        if (outputExceeded(result)) {
+            return PointResult.of(ExecutionVerdict.OLE, summary, "output limit exceeded");
+        }
+        if (timeExceeded(result, limits)) {
+            return PointResult.of(ExecutionVerdict.TLE, summary, "time limit exceeded");
+        }
+        if (abnormalExit(result)) {
+            return PointResult.of(ExecutionVerdict.RE, summary, describe(result));
+        }
+        return PointResult.of(ExecutionVerdict.AC, summary, null);
+    }
+
     /** One test point: the verdict plus the evidence that produced it. */
     public PointResult classifyRun(RunResult result, ResourceLimits limits, byte[] stdout,
                                    byte[] expectedOutput) {

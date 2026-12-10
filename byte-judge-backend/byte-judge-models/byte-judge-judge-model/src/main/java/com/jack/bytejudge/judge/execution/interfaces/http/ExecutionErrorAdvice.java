@@ -6,6 +6,7 @@ import com.jack.bytejudge.judge.execution.domain.ExecutionPayloadTooLargeExcepti
 import com.jack.bytejudge.judge.execution.domain.InvalidExecutionRequestException;
 import com.jack.bytejudge.judge.execution.domain.UnknownEnvironmentException;
 import com.jack.bytejudge.judge.sandbox.SandboxException;
+import com.jack.bytejudge.judge.userrun.domain.InvalidUserRunRequestException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,7 +31,8 @@ public final class ExecutionErrorAdvice {
         return answer(ApiError.NOT_AUTHENTICATED, request);
     }
 
-    @ExceptionHandler({InvalidExecutionRequestException.class, UnknownEnvironmentException.class})
+    @ExceptionHandler({InvalidExecutionRequestException.class, UnknownEnvironmentException.class,
+            InvalidUserRunRequestException.class})
     ResponseEntity<ApiResponse<Void>> invalid(RuntimeException failure, HttpServletRequest request) {
         LOG.info("execution request rejected: {}", failure.getMessage());
         return answer(ApiError.INVALID_REQUEST, request);

@@ -1,3 +1,33 @@
+byte-judge:
+  web:
+    # The submission service is only reachable through the gateway; a client-supplied
+    # correlation id is never trusted. Fixed locally to keep this slice independent of a
+    # dedicated Nacos Data ID (added with the deployment wiring follow-up).
+    ingress: false
+  config:
+    contract: auth-infra-v1
+  submission:
+    worker-id: ${BYTE_JUDGE_SUBMISSION_WORKER_ID}
+    datacenter-id: ${BYTE_JUDGE_SUBMISSION_DATACENTER_ID}
+  judge:
+    # Internal user-run contract. The credential has no default: an unconfigured deployment fails
+    # at startup instead of accepting runs it can never execute.
+    base-url: ${BYTE_JUDGE_JUDGE_BASE_URL:http://127.0.0.1:8085}
+    service-name: ${BYTE_JUDGE_USER_RUN_SERVICE_NAME:submission}
+    credential: ${BYTE_JUDGE_INTERNAL_USER_RUN_CREDENTIAL}
+    environment-id: ${BYTE_JUDGE_JAVA21_ENVIRONMENT_ID:java21-temurin-21.0.11}
+    cpu-time-ms: ${BYTE_JUDGE_RUN_CPU_MS:2000}
+    wall-time-ms: ${BYTE_JUDGE_RUN_WALL_MS:5000}
+    memory-mib: ${BYTE_JUDGE_RUN_MEMORY_MIB:256}
+  execution:
+    # Formal submissions read frozen material from the problem service and execute it through the
+    # judge's frozen publish-validation contract. All credentials are deployment-supplied.
+    problem-base-url: ${BYTE_JUDGE_PROBLEM_BASE_URL:http://127.0.0.1:8082}
+    material-service-name: ${BYTE_JUDGE_EXECUTION_MATERIAL_SERVICE_NAME:submission}
+    material-credential: ${BYTE_JUDGE_INTERNAL_EXECUTION_MATERIAL_CREDENTIAL}
+    judge-base-url: ${BYTE_JUDGE_JUDGE_BASE_URL:http://127.0.0.1:8085}
+    judge-service-name: ${BYTE_JUDGE_INTERNAL_JUDGE_SERVICE_NAME:problem}
+    judge-credential: ${BYTE_JUDGE_INTERNAL_JUDGE_CREDENTIAL}
 spring:
   application:
     name: byte-judge-submission-model
