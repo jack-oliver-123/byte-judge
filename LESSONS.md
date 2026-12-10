@@ -5,7 +5,7 @@
 
 每条固定格式：加粗一句话规则 → 具体发生了什么（提交、文件）→ 正确做法 → `Seen N×（日期）`。
 
-<!-- reviewed-through: 9252119 (2026-12-09 13:42 +0800)
+<!-- reviewed-through: 9cdefaf (2026-12-10 14:00 +0800)
      复盘只处理这个提交之后的提交；复盘完把哈希和日期更新到这里。 -->
 
 ## 怎么用
@@ -89,6 +89,14 @@ grep -n "上传\|迁移\|并发\|worktree" LESSONS.md
   的，就去读那个字段；读不到就说明这条验证还没做成。
 - Seen 1×（2026-12-04）
 
+**前端 lint 要用 CI 同款命令预检，不要依赖带 `--fix` 的包装脚本。**
+- 2026-12-09/10：`npm run lint` 串的是 `oxlint --fix` + `eslint --fix`，本地跑会静默修掉问题，
+  CI 只检查不修，于是 PR #32 的 `recheckMaintenance: recheckMaintenance`（no-useless-rename）和
+  PR #35 的两处（`SubmissionDetailView.vue` 未使用导入、`http.test.ts` 类型谓词参数）
+  只有远端会红，本地永远是绿的。README 只写 `npm run lint  # 代码检查`，和 CI 的 `npx oxlint .` + `npx eslint .` 对不上。
+- 正确做法：推送前跑 `npx oxlint .` + `npx eslint .`（不带 --fix）；README 的 lint 行已注明包装会改文件。
+- Seen 2×（2026-12-09、2026-12-10）
+
 ## 边界与契约
 
 **容器的解析上限和业务的校验上限不能重合，否则校验代码永远走不到。**
@@ -102,6 +110,16 @@ grep -n "上传\|迁移\|并发\|worktree" LESSONS.md
   单测覆盖了服务层不等于真实链路覆盖了它——端到端验证要能看见审计或日志里
   那个具体原因，而不是只看 HTTP 状态码。
 - Seen 1×（2026-12-04）
+
+**新增 fail-closed 的内部凭据时，启动它的测试夹具必须同步注入。**
+- 2026-12-10：发布校验给 problem 加了 `ExecutionMaterialGuard`，要求 
+  `BYTE_JUDGE_INTERNAL_EXECUTION_MATERIAL_CREDENTIAL`（≥32 字符、不许含 `${`），缺失时故意启动失败；
+  但 `AuthenticationFlowSupport.startWithProblemDraft()` 起真实 problem JVM 时只注入了旧的 
+  `BYTE_JUDGE_INTERNAL_PROBLEM_CREDENTIAL`，后端 CI 在 user-model 的 `ProblemDraftFlowTest` 就红（473a5ae 修复）。
+  gateway/user/problem 的 `*_CREDENTIAL` 都是同一模式。
+- 正确做法：加 `@Value` 必填凭据时，同一次改动里 grep 所有 `launchJar`/容器测试夹具，把新键补进 
+  `.env.example` 与各夹具的 overrides；`init-local.ps1` 会自动补 `.env.local`，夹具不会，要手工对齐。
+- Seen 1×（2026-12-10）
 
 ## 技术判断
 

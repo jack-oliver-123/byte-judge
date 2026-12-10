@@ -24,7 +24,7 @@ npm run dev        # 启动开发服务器
 npm test           # 运行单元测试
 npm run build      # 类型检查并构建生产包
 npm run preview    # 预览构建产物
-npm run lint       # 代码检查
+npm run lint       # 代码检查（带 --fix，会改文件；推送前用 npx oxlint . + npx eslint . 只查不改）
 npm run format     # 代码格式化
 ```
 
