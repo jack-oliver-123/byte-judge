@@ -4,6 +4,7 @@ import com.jack.bytejudge.common.core.response.ApiError;
 import com.jack.bytejudge.common.core.response.ApiResponse;
 import com.jack.bytejudge.common.web.CommonErrorAdvice;
 import com.jack.bytejudge.common.web.RequestLogFilter;
+import com.jack.bytejudge.problem.access.domain.ProblemNotAccessibleException;
 import com.jack.bytejudge.problem.admin.application.DraftVersionConflictException;
 import com.jack.bytejudge.problem.admin.domain.AdminIdentityRequiredException;
 import com.jack.bytejudge.problem.admin.domain.DraftValidationException;
@@ -69,6 +70,13 @@ public final class ProblemErrorAdvice extends CommonErrorAdvice {
     @ExceptionHandler(ProblemNotFoundException.class)
     ResponseEntity<ApiResponse<Void>> missingProblem(HttpServletRequest request,
                                                      ProblemNotFoundException failure) {
+        return respond(ApiError.NOT_FOUND, request, failure);
+    }
+
+    /** Public reads never distinguish missing, withdrawn or unreadable versions. */
+    @ExceptionHandler(ProblemNotAccessibleException.class)
+    ResponseEntity<ApiResponse<Void>> inaccessibleProblem(HttpServletRequest request,
+                                                           ProblemNotAccessibleException failure) {
         return respond(ApiError.NOT_FOUND, request, failure);
     }
 
