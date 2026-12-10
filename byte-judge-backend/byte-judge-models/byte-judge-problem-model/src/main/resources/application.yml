@@ -31,6 +31,10 @@ byte-judge:
   identity:
     # Credential this service presents on private verification calls to the user service.
     problem-credential: ${BYTE_JUDGE_INTERNAL_PROBLEM_CREDENTIAL}
+  execution-material:
+    # Credential the submission service presents to read a served version's frozen judging data.
+    service-name: ${BYTE_JUDGE_EXECUTION_MATERIAL_SERVICE_NAME:submission}
+    credential: ${BYTE_JUDGE_INTERNAL_EXECUTION_MATERIAL_CREDENTIAL}
   storage:
     # Root of the protected volume for test-case artifacts. Content is addressed by digest below
     # this directory; the path never appears in an API response.

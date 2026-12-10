@@ -1,5 +1,6 @@
 package com.jack.bytejudge.submission.submission.infrastructure.persistence.repository;
 
+import com.baomidou.mybatisplus.core.incrementer.IdentifierGenerator;
 import com.jack.bytejudge.submission.submission.application.port.SubmissionRepository;
 import com.jack.bytejudge.submission.submission.infrastructure.persistence.mapper.SubmissionMapper;
 import java.util.List;
@@ -8,9 +9,11 @@ import java.util.Optional;
 /** MyBatis adapter; ownership stays in SQL rather than being filtered after the read. */
 public final class MybatisSubmissionRepository implements SubmissionRepository {
     private final SubmissionMapper mapper;
+    private final IdentifierGenerator identifiers;
 
-    public MybatisSubmissionRepository(SubmissionMapper mapper) {
+    public MybatisSubmissionRepository(SubmissionMapper mapper, IdentifierGenerator identifiers) {
         this.mapper = mapper;
+        this.identifiers = identifiers;
     }
 
     @Override
@@ -21,8 +24,12 @@ public final class MybatisSubmissionRepository implements SubmissionRepository {
 
     @Override
     public long insert(SubmissionRecord record) {
-        mapper.insert(record);
-        return record.id();
+        long id = identifiers.nextId(record).longValue();
+        mapper.insert(new SubmissionRecord(id, record.userId(), record.problemId(),
+                record.readVersionId(), record.environmentId(), record.language(),
+                record.sourceCode(), record.requestKey(), record.payloadDigest(), record.scenario(),
+                record.status(), record.effectiveVerdict(), record.createdAt()));
+        return id;
     }
 
     @Override
@@ -50,5 +57,22 @@ public final class MybatisSubmissionRepository implements SubmissionRepository {
     @Override
     public List<RoundRecord> findRounds(long userId, long submissionId) {
         return mapper.findRounds(userId, submissionId);
+    }
+
+    @Override
+    public boolean complete(long submissionId, String verdict, String diagnostics) {
+        if (mapper.hasRounds(submissionId) > 0) {
+            return false; // a terminal result is immutable
+        }
+        if (mapper.finish(submissionId, verdict) != 1) {
+            return false;
+        }
+        mapper.insertRound(identifiers.nextId(verdict).longValue(), submissionId, verdict, diagnostics);
+        return true;
+    }
+
+    @Override
+    public boolean hasRound(long submissionId) {
+        return mapper.hasRounds(submissionId) > 0;
     }
 }

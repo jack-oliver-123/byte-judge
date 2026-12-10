@@ -18,9 +18,15 @@ public class SubmissionService {
     private static final int MAX_SOURCE_BYTES = 64 * 1024;
 
     private final SubmissionRepository submissions;
+    private final SubmissionExecutor executor;
 
     public SubmissionService(SubmissionRepository submissions) {
+        this(submissions, null);
+    }
+
+    public SubmissionService(SubmissionRepository submissions, SubmissionExecutor executor) {
         this.submissions = submissions;
+        this.executor = executor;
     }
 
     /**
@@ -45,9 +51,13 @@ public class SubmissionService {
             }
             return existing.id(); // exact retry: FR-06 BR-06
         }
-        return submissions.insert(new SubmissionRepository.SubmissionRecord(0L, userId, problemId,
+        long id = submissions.insert(new SubmissionRepository.SubmissionRecord(0L, userId, problemId,
                 readVersionId, environmentId, language, sourceCode, requestKey, digest,
                 acceptedScenario, "WAITING", null, Instant.now().toString()));
+        if (executor != null) {
+            executor.execute(id, problemId, sourceCode);
+        }
+        return id;
     }
 
     public SubmissionRecord detail(long userId, long submissionId) {

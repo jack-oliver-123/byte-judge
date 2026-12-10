@@ -142,6 +142,23 @@ class SubmissionServiceTest {
         public List<RoundRecord> findRounds(long userId, long submissionId) {
             return List.of();
         }
+
+        @Override
+        public boolean complete(long submissionId, String verdict, String diagnostics) {
+            for (MutableRow row : rows) {
+                if (row.id == submissionId) {
+                    row.verdict = verdict;
+                    row.rounds++;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public boolean hasRound(long submissionId) {
+            return rows.stream().anyMatch(r -> r.id == submissionId && r.rounds > 0);
+        }
     }
 
     private static final class MutableRow {
@@ -153,6 +170,7 @@ class SubmissionServiceTest {
         final String payloadDigest;
         final String scenario;
         String verdict;
+        int rounds;
 
         MutableRow(long id, long userId, long problemId, String sourceCode, String requestKey,
                    String payloadDigest, String scenario, String verdict) {

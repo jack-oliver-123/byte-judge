@@ -23,6 +23,11 @@ public interface SubmissionRepository {
 
     List<RoundRecord> findRounds(long userId, long submissionId);
 
+    /** Inserts the first round and moves the submission to the judge's effective verdict. */
+    boolean complete(long submissionId, String verdict, String diagnostics);
+
+    boolean hasRound(long submissionId);
+
     record SubmissionRecord(long id, long userId, long problemId, long readVersionId,
                             String environmentId, String language, String sourceCode,
                             String requestKey, String payloadDigest, String scenario,

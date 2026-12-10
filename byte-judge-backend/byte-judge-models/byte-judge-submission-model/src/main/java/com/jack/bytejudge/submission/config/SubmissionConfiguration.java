@@ -8,14 +8,23 @@ import com.jack.bytejudge.common.web.SessionConfiguration;
 import com.jack.bytejudge.common.web.WebProtocolConfiguration;
 import com.jack.bytejudge.submission.run.application.RunService;
 import com.jack.bytejudge.submission.run.application.port.RunRepository;
+import com.jack.bytejudge.submission.run.config.JudgeClientProperties;
+import com.jack.bytejudge.submission.run.infrastructure.client.HttpJudgeRunClient;
 import com.jack.bytejudge.submission.run.infrastructure.persistence.mapper.RunMapper;
 import com.jack.bytejudge.submission.run.infrastructure.persistence.repository.MybatisRunRepository;
+import com.jack.bytejudge.submission.submission.application.SubmissionExecutor;
 import com.jack.bytejudge.submission.submission.application.SubmissionService;
+import com.jack.bytejudge.submission.submission.application.port.JudgeSubmissionClient;
+import com.jack.bytejudge.submission.submission.application.port.ProblemMaterialClient;
 import com.jack.bytejudge.submission.submission.application.port.SubmissionRepository;
+import com.jack.bytejudge.submission.submission.config.ExecutionInfraProperties;
+import com.jack.bytejudge.submission.submission.infrastructure.client.HttpJudgeSubmissionClient;
+import com.jack.bytejudge.submission.submission.infrastructure.client.HttpProblemMaterialClient;
 import com.jack.bytejudge.submission.submission.infrastructure.persistence.mapper.SubmissionMapper;
 import com.jack.bytejudge.submission.submission.infrastructure.persistence.repository.MybatisSubmissionRepository;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -34,6 +43,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
  */
 @Configuration(proxyBeanMethods = false)
 @Import({SessionConfiguration.class, WebProtocolConfiguration.class})
+@EnableConfigurationProperties({JudgeClientProperties.class, ExecutionInfraProperties.class})
 @MapperScan(basePackageClasses = {SubmissionMapper.class, RunMapper.class})
 public class SubmissionConfiguration {
 
@@ -72,22 +82,49 @@ public class SubmissionConfiguration {
     }
 
     @Bean
-    SubmissionRepository submissionRepository(SubmissionMapper mapper) {
-        return new MybatisSubmissionRepository(mapper);
+    SubmissionRepository submissionRepository(SubmissionMapper mapper, IdentifierGenerator identifiers) {
+        return new MybatisSubmissionRepository(mapper, identifiers);
     }
 
     @Bean
-    SubmissionService submissionService(SubmissionRepository submissions) {
-        return new SubmissionService(submissions);
+    ProblemMaterialClient problemMaterialClient(ExecutionInfraProperties properties) {
+        return new HttpProblemMaterialClient(java.net.URI.create(properties.problemBaseUrl()),
+                properties.materialServiceName(), properties.materialCredential(),
+                java.time.Duration.ofSeconds(5));
     }
 
     @Bean
-    RunRepository runRepository(RunMapper mapper) {
-        return new MybatisRunRepository(mapper);
+    JudgeSubmissionClient judgeSubmissionClient(ExecutionInfraProperties properties) {
+        return new HttpJudgeSubmissionClient(java.net.URI.create(properties.judgeBaseUrl()
+                        .replaceAll("/$", "") + "/internal/v1/executions"),
+                properties.judgeServiceName(), properties.judgeCredential(),
+                java.time.Duration.ofSeconds(5));
     }
 
     @Bean
-    RunService runService(RunRepository runs) {
-        return new RunService(runs);
+    SubmissionExecutor submissionExecutor(SubmissionRepository submissions,
+                                          ProblemMaterialClient materials,
+                                          JudgeSubmissionClient judge) {
+        return new SubmissionExecutor(submissions, materials, judge);
+    }
+
+    @Bean
+    SubmissionService submissionService(SubmissionRepository submissions, SubmissionExecutor executor) {
+        return new SubmissionService(submissions, executor);
+    }
+
+    @Bean
+    RunRepository runRepository(RunMapper mapper, IdentifierGenerator identifiers) {
+        return new MybatisRunRepository(mapper, identifiers);
+    }
+
+    @Bean
+    RunService runService(RunRepository runs, JudgeClientProperties properties) {
+        var endpoint = java.net.URI.create(properties.baseUrl().replaceAll("/$", "")
+                + "/internal/v1/user-runs");
+        var client = new HttpJudgeRunClient(endpoint, properties.serviceName(),
+                properties.credential(), java.time.Duration.ofSeconds(5));
+        return new RunService(runs, client, properties.environmentId(), properties.cpuTimeMs(),
+                properties.wallTimeMs(), properties.memoryMiB());
     }
 }

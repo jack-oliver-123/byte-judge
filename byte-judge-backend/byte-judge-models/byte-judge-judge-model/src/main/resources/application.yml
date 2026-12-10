@@ -38,6 +38,11 @@ byte-judge:
         extra-jvm-flags:
           - -XX:+UseSerialGC
         heap-percent-of-limit: 75
+  user-run:
+    # Dedicated internal identity for the submission service's user-run calls. Separate from the
+    # frozen publish-validation credential so neither caller can impersonate the other.
+    service-name: ${BYTE_JUDGE_USER_RUN_SERVICE_NAME:submission}
+    credential: ${BYTE_JUDGE_INTERNAL_USER_RUN_CREDENTIAL}
 server:
   port: ${SERVER_PORT:8085}
 logging:

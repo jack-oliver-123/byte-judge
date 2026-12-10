@@ -44,8 +44,23 @@
 `requestKey` 与精确载荷绑定：同 key 同载荷返回原编号，同 key 异载荷返回 `40910`。
 RUN 与正式提交使用各自的记录与 id，统计只计入有效 AC 的正式提交。
 
-**未完成的部署边界**：提交服务目前用共享会话在自身安全链上鉴权并强制归属，但网关的
-`ProtectedPaths` 尚未覆盖 `/submissions/**` 与 `/runs/**`，因此没有经过用户服务的实时
-身份复核（禁用/改密后的旧会话在下一请求由提交服务自身拒绝，但不会触发网关核验）。
-RUN 还没有连接判题服务的真实执行：当前只持久化受理与终态字段，独立 RUN 内部契约与
-`.env`/Nacos Data ID/雪花编号等部署接线属于后续工作。不要把这一层表述为已验收的端到端判题。
+**执行链路（已接入）**：
+- RUN：提交服务以专用身份 `POST /internal/v1/user-runs` 调用判题服务。该独立契约请求源码与
+  自定义输入（各 ≤64 KiB）及服务端限频/环境，不含期望输出；判题服务编译后运行一次，返回
+  `RUN_COMPLETED`/`COMPILE_ERROR`/`RUNTIME_ERROR`/`RESOURCE_LIMIT`/`SYSTEM_ERROR` 与按 UTF-8
+  边界截断至 16 KiB 的 stdout/stderr。提交服务在返回 runId 前把终态写回，轮询首次即结束；
+  判题不可达时写 `SYSTEM_ERROR`，不会停留在 `WAITING`。
+- 正式提交：提交服务先从题目服务 `GET /internal/v1/problems/{id}/execution-material` 读取
+  发布时冻结的输入/期望输出配对、校验程序与限制，再以 `problem` 身份调用判题服务既有的
+  冻结契约 `POST /internal/v1/executions`，把有效判定与首个轮次写回。该端点及 DTO 未改动。
+  判题不可达时保持非终态供重试，不会伪造判定。
+
+新增部署密钥（均无默认值，缺失即启动失败）：`BYTE_JUDGE_INTERNAL_USER_RUN_CREDENTIAL`、
+`BYTE_JUDGE_INTERNAL_EXECUTION_MATERIAL_CREDENTIAL`；正式提交复用 `BYTE_JUDGE_INTERNAL_JUDGE_CREDENTIAL`
+与 `BYTE_JUDGE_INTERNAL_JUDGE_SERVICE_NAME`。雪花编号 `BYTE_JUDGE_SUBMISSION_WORKER_ID` /
+`BYTE_JUDGE_SUBMISSION_DATACENTER_ID` 仍需部署配置。
+
+**仍未完成**：网关 `ProtectedPaths` 尚未覆盖 `/submissions/**` 与 `/runs/**`，因此没有经过
+用户服务的实时身份复核（提交服务自身按会话鉴权并强制归属）。真实 MySQL/Redis/Nacos 下的
+全链路联调与 go-judge 沙箱实跑未在本会话验证（Docker 不可用）。不要把这一点表述为已验收
+的生产可用性。
