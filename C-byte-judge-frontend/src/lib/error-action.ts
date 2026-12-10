@@ -12,6 +12,7 @@ export const ApiCode = {
   AccountDisabled: 40302,
   NotFound: 40400,
   Conflict: 40900,
+  VersionConflict: 40910,
   RateLimited: 42900,
 } as const
 
@@ -37,6 +38,10 @@ const actions = {
   [ApiCode.AccountDisabled]: { kind: 'account-disabled', message: '账号不可登录。' },
   [ApiCode.NotFound]: { kind: 'not-found', message: '内容不存在或不可访问。' },
   [ApiCode.Conflict]: { kind: 'conflict', message: '操作冲突，请刷新后重试。' },
+  [ApiCode.VersionConflict]: {
+    kind: 'version-conflict',
+    message: '题目内容已更新，请刷新后重新提交。',
+  },
   [ApiCode.RateLimited]: { kind: 'rate-limited', message: '尝试过于频繁，请稍后再试。' },
 } as const satisfies Record<ApiCode, { kind: string; message: string }>
 

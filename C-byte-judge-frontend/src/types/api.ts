@@ -30,8 +30,15 @@ export interface UserProfile {
 
 export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD'
 export type Verdict = 'AC' | 'WA' | 'CE' | 'TLE' | 'MLE' | 'RE' | 'OLE' | 'SE'
-/** Submission / RUN lifecycle currently only has WAITING until judge execution is wired. */
-export type SubmissionStatus = 'WAITING' | 'RUNNING' | 'FINISHED' | 'FAILED'
+/** RUN verdicts from HttpJudgeRunClient — never AC/WA (RUN does not compare answers). */
+export type RunVerdict =
+  | 'RUN_COMPLETED'
+  | 'COMPILE_ERROR'
+  | 'RUNTIME_ERROR'
+  | 'RESOURCE_LIMIT'
+  | 'SYSTEM_ERROR'
+/** Submission / RUN lifecycle constraint in V1__create_submission.sql. */
+export type SubmissionStatus = 'WAITING' | 'RUNNING' | 'FINISHED'
 export type Language = 'JAVA_21'
 
 /** Java long IDs in submission/run/statistics records are serialized as JSON numbers;
@@ -122,8 +129,8 @@ export interface RunResult {
   problemId: NumericId
   sourceCode: string
   customInput: string
-  status: string
-  verdict: Verdict | null
+  status: 'WAITING' | 'RUNNING' | 'FINISHED'
+  verdict: RunVerdict | null
   stdout: string | null
   stderr: string | null
   stdoutTruncated: boolean

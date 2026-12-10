@@ -45,7 +45,7 @@ let pollTimer: number | undefined
 let pollGeneration = 0
 let saveTimer: number | undefined
 let waitingPolls = 0
-// 后端判题尚未接线，WAITING 不会推进；有限次查询后停止，避免无限轮询。
+// 正式提交尚未接入判题，WAITING 不会推进；有限次查询后停止，避免无限轮询。
 const MAX_WAITING_POLLS = 3
 
 const owner = computed(() => auth.identity?.userId ?? 'guest')
@@ -207,7 +207,7 @@ async function refresh(id: string, kind: 'run' | 'submit', generation: number) {
       notice.value = seMessage(id, null)
       return
     }
-    // 后端判题尚未接线：WAITING 是稳定态。有限次查询后停止并提示。
+    // 正式提交尚未接入判题：WAITING 是稳定态。有限次查询后停止并提示。
     if (data.status === 'WAITING') {
       waitingPolls++
       if (waitingPolls < MAX_WAITING_POLLS) schedulePoll(id, kind, generation)
@@ -292,7 +292,7 @@ async function doSubmit() {
       ? '登录已失效，请重新登录后重试。'
       : errorMessage(error)
     if (hasApiCode(error, ApiCode.Unauthenticated)) redirectToLogin()
-    if (hasApiCode(error, ApiCode.Conflict)) {
+    if (hasApiCode(error, ApiCode.VersionConflict)) {
       notice.value = '题目版本已更新，请刷新题目后重新提交；当前代码草稿已保留。'
     }
   } finally {
@@ -414,7 +414,7 @@ onBeforeUnmount(() => {
               v-if="result.status === 'WAITING'"
               type="info"
               :closable="false"
-              title="已受理，当前状态为 WAITING；后端判题执行尚未接入，暂无真实评测结果。页面会继续查询，不会把等待伪装成通过或失败。"
+              title="提交已受理，当前为 WAITING。后端判题执行尚未接入正式提交，有限次自动查询后已停止，可手动刷新查看；不会把等待伪装成通过或失败。"
             />
             <template v-if="resultKind === 'run' && resultDetail">
               <p>自定义输入输出：<pre>{{ String((resultDetail as { stdout?: string }).stdout ?? '—') }}</pre></p>

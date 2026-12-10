@@ -38,6 +38,9 @@ describe('error mapping', () => {
     expect(errorAction(new ApiError(400, ApiCode.CurrentPasswordMismatch, 'r', '错')).message).toBe(
       '当前密码不正确，请核对后重试。',
     )
+    expect(errorAction(new ApiError(409, ApiCode.VersionConflict, 'r', '冲突')).kind).toBe(
+      'version-conflict',
+    )
   })
 
   it('uses the service message for rate limiting', () => {

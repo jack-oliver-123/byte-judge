@@ -100,6 +100,40 @@ describe('payload guards — backend source of truth', () => {
     ).toBe(true)
   })
 
+  it('accepts a completed RUN verdict but rejects submission verdicts on RUN', () => {
+    const base = {
+      id: 3,
+      problemId: 2,
+      sourceCode: 'class Main {}',
+      customInput: '1 2',
+      stdout: 'ok',
+      stderr: null,
+      stdoutTruncated: false,
+      stderrTruncated: false,
+      createdAt: '2026-01-01T00:00:00Z',
+    }
+    expect(isRunResult({ ...base, status: 'FINISHED', verdict: 'RUN_COMPLETED' })).toBe(true)
+    expect(isRunResult({ ...base, status: 'FINISHED', verdict: 'COMPILE_ERROR' })).toBe(true)
+    expect(isRunResult({ ...base, status: 'FINISHED', verdict: 'AC' })).toBe(false)
+    expect(isRunResult({ ...base, status: 'FINISHED', verdict: 'WA' })).toBe(false)
+  })
+
+  it('rejects FAILED submission status not allowed by the DB constraint', () => {
+    const record = {
+      id: 1,
+      problemId: 2,
+      readVersionId: 7,
+      environmentId: 'java21',
+      language: 'JAVA_21',
+      sourceCode: 'x',
+      scenario: 'PRACTICE',
+      status: 'FAILED',
+      effectiveVerdict: null,
+      createdAt: 't',
+    }
+    expect(isSubmissionPage({ items: [record], total: 1, pageNum: 1, pageSize: 10 })).toBe(false)
+  })
+
   it('accepts Statistics {submissions,accepted,passedProblems,passedProblemIds}', () => {
     expect(
       isStatistics({ submissions: 3, accepted: 1, passedProblems: 1, passedProblemIds: ['2'] }),

@@ -4,8 +4,8 @@ import { useRoute } from 'vue-router'
 import { getRun } from '@/api/submissions'
 import { errorAction, hasApiCode, ApiCode } from '@/lib/error-action'
 import { POLL_INTERVAL_MS } from '@/lib/poll'
-import { formatTime, verdictLabels, verdictType } from '@/lib/format'
-import type { RunResult, Verdict } from '@/types/api'
+import { formatTime, runVerdictLabels, runVerdictType } from '@/lib/format'
+import type { RunResult, RunVerdict } from '@/types/api'
 
 const route = useRoute()
 const result = ref<RunResult | null>(null)
@@ -31,11 +31,12 @@ async function refresh(current: number) {
     const data = await getRun(String(route.params.id))
     if (current !== generation) return
     result.value = data
-    // RUN 不比较答案，不会产生 AC；后端判题尚未接线，WAITING 有限次查询后停止。
+    // RUN 不比较答案，不会产生 AC/WA；判题可达时后端会同步写入终态。
+    // WAITING 表示尚未完成，有限次查询后停止，避免无限轮询。
     if (data.status === 'WAITING') {
       waitingPolls++
       if (waitingPolls < MAX_WAITING_POLLS) schedule(current)
-      else notice.value = 'RUN 已受理，仍为 WAITING；后端尚未接入真实判题执行，暂无运行结果。'
+      else notice.value = 'RUN 仍在等待评测结果，请稍后手动刷新。'
     }
   } catch (error) {
     if (current !== generation) return
@@ -66,15 +67,15 @@ onBeforeUnmount(() => {
       type="info"
       :closable="false"
       class="block"
-      title="RUN 已受理，当前为 WAITING；后端尚未接入真实判题执行，暂无运行结果。RUN 使用自定义输入，不产生 AC 判定。"
+      title="RUN 使用自定义输入，不产生 AC 判定。当前仍在等待评测结果，请稍后手动刷新。"
     />
     <el-descriptions v-if="result" :column="1" border>
       <el-descriptions-item label="运行编号">{{ result.id }}</el-descriptions-item>
       <el-descriptions-item label="题目 ID">{{ result.problemId }}</el-descriptions-item>
       <el-descriptions-item label="状态">{{ result.status }}</el-descriptions-item>
       <el-descriptions-item label="判定">
-        <el-tag v-if="result.verdict" :type="verdictType(result.verdict)">
-          {{ verdictLabels[result.verdict as Verdict] }}
+        <el-tag v-if="result.verdict" :type="runVerdictType(result.verdict)">
+          {{ runVerdictLabels[result.verdict as RunVerdict] }}
         </el-tag>
         <template v-else>—（RUN 不比较答案）</template>
       </el-descriptions-item>

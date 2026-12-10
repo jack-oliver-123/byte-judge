@@ -41,7 +41,7 @@ async function onCommand(command: string) {
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <el-button v-else type="primary" @click="router.push('/login')">登录 / 注册</el-button>
+        <el-button v-else type="primary" @click="router.push('/login')">登录</el-button>
       </div>
     </el-header>
     <el-main class="app-main">

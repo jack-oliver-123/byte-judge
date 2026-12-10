@@ -1,5 +1,6 @@
 import type {
   Difficulty,
+  RunVerdict,
   SubmissionStatus,
   Verdict,
 } from '@/types/api'
@@ -40,7 +41,6 @@ export const submissionStatusLabels: Record<SubmissionStatus, string> = {
   WAITING: '等待评测',
   RUNNING: '评测中',
   FINISHED: '已结束',
-  FAILED: '失败',
 }
 
 export const verdictLabels: Record<Verdict, string> = {
@@ -52,6 +52,23 @@ export const verdictLabels: Record<Verdict, string> = {
   RE: '运行错误',
   OLE: '输出超限',
   SE: '平台错误',
+}
+
+export const runVerdictLabels: Record<RunVerdict, string> = {
+  RUN_COMPLETED: '运行完成',
+  COMPILE_ERROR: '编译错误',
+  RUNTIME_ERROR: '运行错误',
+  RESOURCE_LIMIT: '资源超限',
+  SYSTEM_ERROR: '平台错误',
+}
+
+export function runVerdictType(
+  verdict: RunVerdict | null,
+): 'success' | 'danger' | 'warning' | 'info' {
+  if (verdict === 'RUN_COMPLETED') return 'success'
+  if (verdict === 'SYSTEM_ERROR') return 'warning'
+  if (verdict) return 'danger'
+  return 'info'
 }
 
 export function verdictType(verdict: Verdict | null): 'success' | 'danger' | 'warning' | 'info' {

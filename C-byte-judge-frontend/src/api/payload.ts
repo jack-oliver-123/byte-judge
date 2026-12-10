@@ -6,6 +6,7 @@ import type {
   ProblemNavigation,
   ProblemQuery,
   ProblemSummary,
+  RunAccepted,
   RunResult,
   SampleCase,
   Statistics,
@@ -17,6 +18,7 @@ import type {
   SubmissionSummary,
   UserProfile,
   Verdict,
+  RunVerdict,
 } from '@/types/api'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,7 +51,14 @@ export function isNull(value: unknown): value is null {
 
 const difficulties: string[] = ['EASY', 'MEDIUM', 'HARD']
 const verdicts: string[] = ['AC', 'WA', 'CE', 'TLE', 'MLE', 'RE', 'OLE', 'SE']
-const submissionStatuses: string[] = ['WAITING', 'RUNNING', 'FINISHED', 'FAILED']
+const runVerdicts: string[] = [
+  'RUN_COMPLETED',
+  'COMPILE_ERROR',
+  'RUNTIME_ERROR',
+  'RESOURCE_LIMIT',
+  'SYSTEM_ERROR',
+]
+const submissionStatuses: string[] = ['WAITING', 'RUNNING', 'FINISHED']
 
 function isDifficulty(value: unknown): value is Difficulty {
   return typeof value === 'string' && difficulties.includes(value)
@@ -57,6 +66,11 @@ function isDifficulty(value: unknown): value is Difficulty {
 
 function isVerdict(value: unknown): value is Verdict | null {
   return value === null || value === undefined || (isString(value) && verdicts.includes(value))
+}
+
+/** RUN verdicts are distinct from submission verdicts; AC/WA are invalid here. */
+function isRunVerdict(value: unknown): value is RunVerdict | null {
+  return value === null || value === undefined || (isString(value) && runVerdicts.includes(value))
 }
 
 function isSubmissionStatus(value: unknown): value is SubmissionStatus {
@@ -218,8 +232,8 @@ export function isRunResult(value: unknown): value is RunResult {
     isNumericId(value.problemId) &&
     isString(value.sourceCode) &&
     isString(value.customInput) &&
-    isString(value.status) &&
-    isVerdict(value.verdict) &&
+    (value.status === 'WAITING' || value.status === 'RUNNING' || value.status === 'FINISHED') &&
+    isRunVerdict(value.verdict) &&
     isNullableString(value.stdout) &&
     isNullableString(value.stderr) &&
     typeof value.stdoutTruncated === 'boolean' &&
@@ -244,7 +258,7 @@ export function isSubmissionAccepted(value: unknown): value is SubmissionAccepte
   return isRecord(value) && isNumericId(value.submissionId)
 }
 
-export function isRunAccepted(value: unknown): value is { runId: string } {
+export function isRunAccepted(value: unknown): value is RunAccepted {
   return isRecord(value) && isNumericId(value.runId)
 }
 
