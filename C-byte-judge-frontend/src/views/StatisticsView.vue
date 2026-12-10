@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { getStatistics } from '@/api/submissions'
 import { errorMessage } from '@/lib/poll'
+import { formatTime } from '@/lib/format'
 import type { Statistics } from '@/types/api'
 
 const stats = ref<Statistics | null>(null)
@@ -39,7 +40,8 @@ onMounted(load)
           <el-statistic title="通过题目" :value="stats.solvedProblemCount" />
         </el-col>
       </el-row>
-      <p v-if="stats.updatedAt" class="updated">最近更新：{{ stats.updatedAt }}</p>
+      <p v-if="stats.updatedAt" class="updated">最近更新：{{ formatTime(stats.updatedAt) }}</p>
+      <p class="updated">统计只含正式提交，不含自定义运行与管理员发布校验。</p>
       <el-card header="已通过题目">
         <el-table :data="stats.solvedProblems ?? []" stripe>
           <el-table-column prop="problemNo" label="题号" width="90" />

@@ -10,6 +10,8 @@ describe('polling terminal detection (FR-08)', () => {
     expect(isTerminal('FINISHED', null)).toBe(true)
     expect(isTerminal('FAILED', null)).toBe(true)
     expect(isTerminal('RUNNING', 'AC')).toBe(false) // active state keeps polling despite old verdict
+    expect(isTerminal('FINISHED', 'SE')).toBe(true)
+    expect(isTerminal('UNKNOWN', null)).toBe(true) // unknown state must not poll forever
   })
 })
 
@@ -27,6 +29,12 @@ describe('error mapping', () => {
     expect(hasApiCode(unauth, ApiCode.Unauthenticated)).toBe(true)
     expect(hasApiCode(unauth, ApiCode.NotFound)).toBe(false)
     expect(errorAction(new ApiError(404, ApiCode.NotFound, 'r', '无')).kind).toBe('not-found')
+    expect(errorAction(new ApiError(401, ApiCode.BadCredentials, 'r', '错')).kind).toBe(
+      'bad-credentials',
+    )
+    expect(errorAction(new ApiError(403, ApiCode.AccountDisabled, 'r', '禁用')).kind).toBe(
+      'account-disabled',
+    )
   })
 
   it('uses the service message for rate limiting', () => {

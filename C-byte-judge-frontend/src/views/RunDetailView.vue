@@ -3,6 +3,7 @@ import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { getRun } from '@/api/submissions'
 import { isTerminal, POLL_INTERVAL_MS, errorMessage, seMessage, withTimeout } from '@/lib/poll'
+import { formatDuration, formatMemory, formatTime, verdictLabels } from '@/lib/format'
 import type { RunResult } from '@/types/api'
 
 const route = useRoute()
@@ -52,17 +53,45 @@ onBeforeUnmount(stop)
     <el-descriptions v-if="result" :column="1" border>
       <el-descriptions-item label="运行编号">{{ result.id }}</el-descriptions-item>
       <el-descriptions-item label="状态">{{ result.status }}</el-descriptions-item>
-      <el-descriptions-item label="判定">{{ result.verdict ?? '—' }}</el-descriptions-item>
-      <el-descriptions-item label="标准输出"><pre>{{ result.stdout ?? '—' }}</pre></el-descriptions-item>
-      <el-descriptions-item label="编译诊断"><pre>{{ result.compileDiagnostics ?? '—' }}</pre></el-descriptions-item>
-      <el-descriptions-item label="时间">{{ result.timeMs ?? '—' }} ms</el-descriptions-item>
-      <el-descriptions-item label="内存">{{ result.memoryKb ?? '—' }} KB</el-descriptions-item>
+      <el-descriptions-item label="判定">
+        {{
+          result.verdict
+            ? `${verdictLabels[result.verdict]}（${result.verdict}）`
+            : '运行完成（不比较答案）'
+        }}
+      </el-descriptions-item>
+      <el-descriptions-item label="标准输出{{ result.stdoutTruncated ? '（已截断）' : '' }}">
+        <pre>{{ result.stdout ?? '—' }}</pre>
+      </el-descriptions-item>
+      <el-descriptions-item label="标准错误{{ result.stderrTruncated ? '（已截断）' : '' }}">
+        <pre>{{ result.stderr ?? '—' }}</pre>
+      </el-descriptions-item>
+      <el-descriptions-item label="编译诊断">
+        <pre>{{ result.compileDiagnostics ?? '—' }}</pre>
+      </el-descriptions-item>
+      <el-descriptions-item label="时间">{{ formatDuration(result.timeMs) }}</el-descriptions-item>
+      <el-descriptions-item label="内存">{{ formatMemory(result.memoryKb) }}</el-descriptions-item>
+      <el-descriptions-item label="结束时间">{{
+        formatTime(result.finishedAt)
+      }}</el-descriptions-item>
     </el-descriptions>
+    <p v-if="result && !isTerminal(result.status, result.verdict)" class="hint">
+      运行进行中：页面每 {{ POLL_INTERVAL_MS / 1000 }} 秒读取一次结果，终态后停止。
+    </p>
   </div>
 </template>
 
 <style scoped>
 .block {
   margin-bottom: 16px;
+}
+.hint {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 </style>

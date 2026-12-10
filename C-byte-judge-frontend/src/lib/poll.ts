@@ -20,7 +20,7 @@ const FINAL_STATUSES = new Set(['FINISHED', 'FAILED', 'COMPLETED', 'DONE'])
 export function isTerminal(status: string, verdict: Verdict | null): boolean {
   if (ACTIVE_STATUSES.has(status)) return false
   if (FINAL_STATUSES.has(status)) return true
-  return verdict !== null
+  return verdict !== null || !ACTIVE_STATUSES.has(status)
 }
 
 export function withTimeout(

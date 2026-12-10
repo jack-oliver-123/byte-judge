@@ -3,10 +3,12 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { changePassword, getProfile, updateProfile } from '@/api/auth'
+import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/lib/poll'
 import type { UserProfile } from '@/types/api'
 
 const router = useRouter()
+const auth = useAuthStore()
 const profile = ref<UserProfile | null>(null)
 const loading = ref(false)
 const savingProfile = ref(false)
@@ -46,7 +48,7 @@ async function saveProfile() {
   notice.value = ''
   try {
     profile.value = await updateProfile({
-      nickname: form.nickname,
+      nickname: form.nickname.trim(),
       bio: form.bio || null,
       phone: form.phone.trim() || null,
     })
@@ -77,6 +79,8 @@ async function savePassword() {
       confirmPassword: passwordForm.confirm,
     })
     ElMessage.success('密码已修改，请重新登录')
+    // 修改密码会撤销所有旧会话，本地身份与路由守卫必须同步失效。
+    auth.requireLoginError()
     await router.push({ name: 'login', query: { relogin: '1' } })
   } catch (error) {
     notice.value = errorMessage(error)
@@ -105,7 +109,9 @@ onMounted(load)
           <el-input v-model="form.phone" placeholder="选填，7–15 位数字，可带 + 前缀" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" native-type="submit" :loading="savingProfile">保存资料</el-button>
+          <el-button type="primary" native-type="submit" :loading="savingProfile"
+            >保存资料</el-button
+          >
         </el-form-item>
       </el-form>
     </el-card>
@@ -122,7 +128,9 @@ onMounted(load)
           <el-input v-model="passwordForm.confirm" type="password" show-password />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" native-type="submit" :loading="savingPassword">修改密码</el-button>
+          <el-button type="primary" native-type="submit" :loading="savingPassword"
+            >修改密码</el-button
+          >
           <span class="hint">修改后所有旧会话将失效。</span>
         </el-form-item>
       </el-form>

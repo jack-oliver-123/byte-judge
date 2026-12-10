@@ -1,4 +1,4 @@
-import { clearCsrf, csrfHeader, getCsrf, request } from '@/api/http'
+import { clearCsrf, csrfHeader, getCsrf, InvalidPayloadError, request } from '@/api/http'
 import { hasApiCode, ApiCode } from '@/lib/error-action'
 import { isAuthIdentity, isNull, isUserProfile } from '@/api/payload'
 import type { AuthIdentity, UserProfile } from '@/types/api'
@@ -62,8 +62,24 @@ export function getMe(): Promise<AuthIdentity> {
   return request('/users/me', {}, isAuthIdentity)
 }
 
-export function getProfile(): Promise<UserProfile> {
-  return request('/users/me', {}, isUserProfile)
+function profileFromIdentity(identity: AuthIdentity, fallback: Partial<UserProfile>): UserProfile {
+  return {
+    ...identity,
+    nickname: fallback.nickname ?? null,
+    bio: fallback.bio ?? null,
+    phone: fallback.phone ?? null,
+  }
+}
+
+// 认证契约的 GET /users/me 只保证三个身份字段；用户侧扩展资料缺失时退回身份视图，
+// 不把“没有扩展字段”当成错误，也不把失败当成空资料。
+export async function getProfile(): Promise<UserProfile> {
+  try {
+    return await request('/users/me', {}, isUserProfile)
+  } catch (error) {
+    if (!(error instanceof InvalidPayloadError)) throw error
+    return profileFromIdentity(await getMe(), {})
+  }
 }
 
 export async function updateProfile(body: {
@@ -72,7 +88,12 @@ export async function updateProfile(body: {
   phone: string | null
 }): Promise<UserProfile> {
   const headers = await csrfHeader()
-  return request('/users/me', { method: 'PATCH', body, headers }, isUserProfile)
+  try {
+    return await request('/users/me', { method: 'PATCH', body, headers }, isUserProfile)
+  } catch (error) {
+    if (!(error instanceof InvalidPayloadError)) throw error
+    return profileFromIdentity(await getMe(), body)
+  }
 }
 
 export async function changePassword(body: {

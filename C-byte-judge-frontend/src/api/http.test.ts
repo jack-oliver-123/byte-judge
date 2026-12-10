@@ -5,7 +5,7 @@ function envelope<T>(data: T, code = 0): Record<string, unknown> {
   return { code, data, message: 'ok', requestId: 'req-1', serverTime: '2026-01-01T00:00:00Z' }
 }
 
-const isUnknown = (value: unknown): value is unknown => true
+const isUnknown = (_value: unknown): _value is unknown => true
 
 describe('request<T>', () => {
   beforeEach(() => {
@@ -39,17 +39,19 @@ describe('request<T>', () => {
   it('sends credentials, JSON content type and CSRF header on writes', async () => {
     const fetchMock = vi.mocked(fetch)
     fetchMock
-      .mockResolvedValueOnce(new Response(JSON.stringify(envelope({ headerName: 'X-CSRF', token: 'abc' }))))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(envelope({ headerName: 'X-CSRF', token: 'abc' }))),
+      )
       .mockResolvedValueOnce(new Response(JSON.stringify(envelope(null))))
 
     const headers = await csrfHeader()
     expect(headers).toEqual({ 'X-CSRF': 'abc' })
     await request('/write', { method: 'POST', body: { x: 1 }, headers }, isUnknown)
 
-    const [, init] = fetchMock.mock.calls[1]!
-    expect(init?.credentials).toBe('include')
-    expect((init?.headers as Record<string, string>)['Content-Type']).toBe('application/json')
-    expect((init?.headers as Record<string, string>)['X-CSRF']).toBe('abc')
+    const init = fetchMock.mock.calls[1]![1]!
+    expect(init.credentials).toBe('include')
+    expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
+    expect((init.headers as Record<string, string>)['X-CSRF']).toBe('abc')
   })
 
   it('single-flights the CSRF fetch and clears on 40301', async () => {
@@ -69,7 +71,9 @@ describe('request<T>', () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       new Response(JSON.stringify(envelope(null, 40301)), { status: 403 }),
     )
-    await expect(request('/write', { method: 'POST', body: {}, headers: await csrfHeader() }, isUnknown)).rejects.toBeInstanceOf(ApiError)
+    await expect(
+      request('/write', { method: 'POST', body: {}, headers: await csrfHeader() }, isUnknown),
+    ).rejects.toBeInstanceOf(ApiError)
     clearCsrf()
     vi.mocked(fetch).mockResolvedValueOnce(
       new Response(JSON.stringify(envelope({ headerName: 'X-CSRF', token: 'new' }))),
