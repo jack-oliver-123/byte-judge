@@ -45,7 +45,7 @@ let pollTimer: number | undefined
 let pollGeneration = 0
 let saveTimer: number | undefined
 let waitingPolls = 0
-// 正式提交尚未接入判题，WAITING 不会推进；有限次查询后停止，避免无限轮询。
+// WAITING 表示仍在等待判题结果；有限次查询后停止，避免无限轮询。
 const MAX_WAITING_POLLS = 3
 
 const owner = computed(() => auth.identity?.userId ?? 'guest')
@@ -207,11 +207,11 @@ async function refresh(id: string, kind: 'run' | 'submit', generation: number) {
       notice.value = seMessage(id, null)
       return
     }
-    // 正式提交尚未接入判题：WAITING 是稳定态。有限次查询后停止并提示。
+    // WAITING 表示仍在等待判题结果；有限次查询后停止并提示手动刷新。
     if (data.status === 'WAITING') {
       waitingPolls++
       if (waitingPolls < MAX_WAITING_POLLS) schedulePoll(id, kind, generation)
-      else notice.value = '提交已受理，仍为 WAITING；后端判题执行尚未接入，暂无真实评测结果。'
+      else notice.value = '提交已受理，仍在等待判题结果；暂未自动刷新，请手动刷新查看最新状态。'
     }
   } catch (error) {
     if (generation !== pollGeneration) return
@@ -414,7 +414,7 @@ onBeforeUnmount(() => {
               v-if="result.status === 'WAITING'"
               type="info"
               :closable="false"
-              title="提交已受理，当前为 WAITING。后端判题执行尚未接入正式提交，有限次自动查询后已停止，可手动刷新查看；不会把等待伪装成通过或失败。"
+              title="提交已受理，正在等待判题结果。自动查询有限次后已停止，可手动刷新查看；等待中的提交不会被标记为通过或失败。"
             />
             <template v-if="resultKind === 'run' && resultDetail">
               <p>自定义输入输出：<pre>{{ String((resultDetail as { stdout?: string }).stdout ?? '—') }}</pre></p>

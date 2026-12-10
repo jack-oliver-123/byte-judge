@@ -20,7 +20,7 @@ const notice = ref('')
 let timer: number | undefined
 let generation = 0
 let waitingPolls = 0
-const MAX_WAITING_POLLS = 3 // 后端判题尚未接线，WAITING 不会推进。
+const MAX_WAITING_POLLS = 3 // 等待判题结果时有限次查询，之后可手动刷新。
 
 function stopPolling() {
   if (timer !== undefined) window.clearTimeout(timer)
@@ -42,11 +42,11 @@ async function refresh(current: number) {
     const freshRounds = await getSubmissionRounds(String(data.id))
     if (current !== generation) return
     rounds.value = freshRounds
-    // 后端判题尚未接线，WAITING 是稳定态；有限次查询后停止。
+    // WAITING 表示仍在等待判题结果；有限次查询后停止并提示手动刷新。
     if (data.status === 'WAITING') {
       waitingPolls++
       if (waitingPolls < MAX_WAITING_POLLS) schedule(current)
-      else notice.value = '提交已受理，仍为 WAITING；后端判题执行尚未接入，暂无真实评测结果。'
+      else notice.value = '提交已受理，仍在等待判题结果；暂未自动刷新，请手动刷新查看最新状态。'
     }
   } catch (error) {
     if (current !== generation) return
@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
         type="info"
         :closable="false"
         class="block"
-        title="提交已受理，当前为 WAITING；后端判题执行尚未接入，暂无真实评测结果。"
+        title="提交已受理，正在等待判题结果；请稍后手动刷新查看最新状态。"
       />
 
       <el-card header="源码" class="block">

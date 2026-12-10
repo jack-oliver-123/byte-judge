@@ -14,7 +14,7 @@ const loading = ref(true)
 let timer: number | undefined
 let generation = 0
 let waitingPolls = 0
-const MAX_WAITING_POLLS = 3 // 后端尚未接入 RUN 执行，WAITING 不会推进。
+const MAX_WAITING_POLLS = 3 // 等待判题结果时有限次查询，之后可手动刷新。
 
 function stop() {
   if (timer !== undefined) window.clearTimeout(timer)
