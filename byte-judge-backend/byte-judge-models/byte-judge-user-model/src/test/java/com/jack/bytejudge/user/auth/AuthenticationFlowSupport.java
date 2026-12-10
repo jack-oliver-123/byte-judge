@@ -1490,6 +1490,11 @@ final class AuthenticationFlowSupport implements AutoCloseable {
                 overrides.put("BYTE_JUDGE_PROBLEM_WORKER_ID", "1");
                 overrides.put("BYTE_JUDGE_PROBLEM_DATACENTER_ID", "0");
                 overrides.put("BYTE_JUDGE_ARTIFACT_ROOT", artifactRoot().toString());
+                // The problem service fails closed when the internal identity the submission
+                // service presents for execution-material reads is absent; this fixture starts a
+                // real problem JVM, so it has to supply one of its own.
+                overrides.put("BYTE_JUDGE_INTERNAL_EXECUTION_MATERIAL_CREDENTIAL",
+                        "execution-material-http-test-" + runId);
                 overrides.put("MANAGEMENT_PORT", Integer.toString(problemHealthPort));
                 var problem = launchJar("problem", jar,
                         webEnvironment(overrides, "problem", problemPort, problemHealthPort));
