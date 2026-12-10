@@ -5,7 +5,7 @@ function envelope<T>(data: T, code = 0): Record<string, unknown> {
   return { code, data, message: 'ok', requestId: 'req-1', serverTime: '2026-01-01T00:00:00Z' }
 }
 
-const isUnknown = (value: unknown): value is unknown => true
+const isUnknown = (_value: unknown): _value is unknown => true
 
 describe('request<T>', () => {
   beforeEach(() => {
