@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { getSubmission, getSubmissionRounds } from '@/api/submissions'
 import { errorAction, hasApiCode, ApiCode } from '@/lib/error-action'
-import { errorMessage, POLL_INTERVAL_MS } from '@/lib/poll'
+import { POLL_INTERVAL_MS } from '@/lib/poll'
 import {
   formatTime,
   submissionStatusLabels,
