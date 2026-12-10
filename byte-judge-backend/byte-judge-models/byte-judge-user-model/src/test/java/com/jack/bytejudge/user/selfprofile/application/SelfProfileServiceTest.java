@@ -3,6 +3,7 @@ package com.jack.bytejudge.user.selfprofile.application;
 import com.jack.bytejudge.user.account.application.port.PasswordHasher;
 import com.jack.bytejudge.user.auth.application.port.AuthAudit;
 import com.jack.bytejudge.user.auth.application.port.PasswordMatcher;
+import com.jack.bytejudge.user.auth.domain.ConcurrentSelfServiceException;
 import com.jack.bytejudge.user.auth.domain.PasswordMismatchException;
 import com.jack.bytejudge.user.auth.domain.model.AuthAuditEntry;
 import com.jack.bytejudge.user.selfprofile.application.port.SelfProfileRepository;
@@ -57,7 +58,7 @@ class SelfProfileServiceTest {
                 password -> "new-hash", audit);
 
         assertThatThrownBy(() -> service.changePassword(7L, "old-password", "new-password", "new-password", "req"))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(ConcurrentSelfServiceException.class);
         assertThat(repo.passwordHash).isEqualTo("old-hash");
         assertThat(audit.entries).isEmpty();
     }

@@ -3,6 +3,7 @@ package com.jack.bytejudge.user.selfprofile.interfaces.http;
 import com.jack.bytejudge.common.core.response.ApiResponse;
 import com.jack.bytejudge.common.core.security.SessionIdentity;
 import com.jack.bytejudge.common.web.RequestLogFilter;
+import com.jack.bytejudge.user.auth.domain.NotAuthenticatedException;
 import com.jack.bytejudge.user.selfprofile.application.SelfProfileService;
 import com.jack.bytejudge.user.selfprofile.interfaces.http.dto.ChangePasswordRequest;
 import com.jack.bytejudge.user.selfprofile.interfaces.http.dto.UpdateProfileRequest;
@@ -27,7 +28,7 @@ public class SelfProfileController {
     @GetMapping("/api/v1/users/me/profile")
     ApiResponse<SelfProfileView> profile(@AuthenticationPrincipal SessionIdentity identity,
                                          HttpServletRequest request) {
-        return ApiResponse.success(SelfProfileView.of(profiles.profile(identity.userId())),
+        return ApiResponse.success(SelfProfileView.of(profiles.profile(userId(identity))),
                 RequestLogFilter.requestId(request));
     }
 
@@ -35,7 +36,7 @@ public class SelfProfileController {
     ApiResponse<SelfProfileView> update(@AuthenticationPrincipal SessionIdentity identity,
                                         @RequestBody byte[] rawBody, HttpServletRequest request) {
         UpdateProfileRequest body = UpdateProfileRequest.parse(rawBody);
-        return ApiResponse.success(SelfProfileView.of(profiles.update(identity.userId(),
+        return ApiResponse.success(SelfProfileView.of(profiles.update(userId(identity),
                         body.nickname(), body.bio(), RequestLogFilter.requestId(request))),
                 RequestLogFilter.requestId(request));
     }
@@ -45,7 +46,7 @@ public class SelfProfileController {
                                      @RequestBody byte[] rawBody, HttpServletRequest request) {
         ChangePasswordRequest body = ChangePasswordRequest.parse(rawBody);
         String requestId = RequestLogFilter.requestId(request);
-        profiles.changePassword(identity.userId(), body.oldPassword(), body.newPassword(),
+        profiles.changePassword(userId(identity), body.oldPassword(), body.newPassword(),
                 body.confirmation(), requestId);
         // Every old session is stale by authEpoch. Clearing this one also drops its stored
         // credentials; the response is the signal to sign in again.
@@ -54,5 +55,12 @@ public class SelfProfileController {
             session.invalidate();
         }
         return ApiResponse.success(null, requestId);
+    }
+
+    private static long userId(SessionIdentity identity) {
+        if (identity == null) {
+            throw new NotAuthenticatedException();
+        }
+        return identity.userId();
     }
 }

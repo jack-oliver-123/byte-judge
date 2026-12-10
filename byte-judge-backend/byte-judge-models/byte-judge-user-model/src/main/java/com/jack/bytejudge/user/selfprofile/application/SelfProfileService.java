@@ -5,6 +5,7 @@ import com.jack.bytejudge.user.account.domain.AccountInputException;
 import com.jack.bytejudge.user.account.domain.SelfProfileRules;
 import com.jack.bytejudge.user.auth.application.port.AuthAudit;
 import com.jack.bytejudge.user.auth.application.port.PasswordMatcher;
+import com.jack.bytejudge.user.auth.domain.ConcurrentSelfServiceException;
 import com.jack.bytejudge.user.auth.domain.PasswordMismatchException;
 import com.jack.bytejudge.user.auth.domain.model.AuthAuditEntry;
 import com.jack.bytejudge.user.auth.domain.model.AuthEvent;
@@ -45,7 +46,7 @@ public class SelfProfileService {
         String nickname = SelfProfileRules.nickname(rawNickname);
         String bio = SelfProfileRules.bio(rawBio);
         if (!profiles.updateProfile(userId, nickname, bio)) {
-            throw new IllegalStateException("Profile update lost its row lock.");
+            throw new ConcurrentSelfServiceException();
         }
         audit.record(new AuthAuditEntry(AuthEvent.PROFILE_UPDATE, AuthOutcome.SUCCESS,
                 userId, row.account(), null, requestId));
@@ -62,7 +63,7 @@ public class SelfProfileService {
             throw new PasswordMismatchException();
         }
         if (!profiles.changePassword(userId, row.authEpoch(), hasher.hash(newPassword.toCharArray()))) {
-            throw new IllegalStateException("Password change lost its row lock.");
+            throw new ConcurrentSelfServiceException();
         }
         audit.record(new AuthAuditEntry(AuthEvent.PASSWORD_CHANGE, AuthOutcome.SUCCESS,
                 userId, row.account(), null, requestId));

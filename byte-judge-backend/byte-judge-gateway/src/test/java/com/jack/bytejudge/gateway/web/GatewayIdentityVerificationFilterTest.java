@@ -61,6 +61,20 @@ class GatewayIdentityVerificationFilterTest {
     }
 
     @Test
+    void selfServiceSubpathsAreVerifiedLikeTheIdentityRoute() throws Exception {
+        for (String path : new String[]{"/api/v1/users/me/profile", "/api/v1/users/me/password"}) {
+            var downstream = new MockFilterChain();
+            var response = invoke(requestWithSession(), downstream,
+                    (session, verified, request) -> {
+                        assertThat(verified).isEqualTo(path);
+                        return new IdentityVerifier.VerificationResult(200, "user");
+                    }, path);
+            assertThat(response.getStatus()).as(path).isEqualTo(200);
+            assertThat(downstream.getRequest()).as(path).isNotNull();
+        }
+    }
+
+    @Test
     void unavailableAuthorityFailsClosedWithoutRunningProtectedWork() throws Exception {
         var downstream = new MockFilterChain();
         var response = invoke(requestWithSession(), downstream,

@@ -8,6 +8,7 @@ import com.jack.bytejudge.user.account.domain.AccountInputException;
 import com.jack.bytejudge.user.adminuser.domain.InvalidUserManagementRequestException;
 import com.jack.bytejudge.user.adminuser.domain.UserNotFoundException;
 import com.jack.bytejudge.user.auth.domain.AlreadyAuthenticatedException;
+import com.jack.bytejudge.user.auth.domain.ConcurrentSelfServiceException;
 import com.jack.bytejudge.user.auth.domain.LoginRateLimitedException;
 import com.jack.bytejudge.user.auth.domain.NotAuthenticatedException;
 import com.jack.bytejudge.user.auth.domain.PasswordMismatchException;
@@ -31,6 +32,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class WebErrorAdvice extends CommonErrorAdvice {
     @ExceptionHandler(AlreadyAuthenticatedException.class)
     ResponseEntity<ApiResponse<Void>> alreadyAuthenticated(HttpServletRequest request) {
+        return respond(ApiError.ALREADY_AUTHENTICATED, request);
+    }
+
+    /** A lost self-service CAS is a stale write, not a server fault; the client must retry fresh. */
+    @ExceptionHandler(ConcurrentSelfServiceException.class)
+    ResponseEntity<ApiResponse<Void>> concurrentSelfService(HttpServletRequest request) {
         return respond(ApiError.ALREADY_AUTHENTICATED, request);
     }
 
