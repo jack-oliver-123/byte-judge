@@ -158,7 +158,7 @@ class ValidationServiceTest {
     void replacingTheProgramWhileRunningInvalidatesTheLateResult() {
         long roundId = start().roundId();
         programs.live.set(0, new DraftProgram(31L, 22L, ValidationLanguage.JAVA_21,
-                "d".repeat(64), 12L, "Validation.java"));
+                "d".repeat(64), 12L, "Validation.java", null));
         writeResult(roundId, "JAVA_21", ENV, null, verdicts(ValidationVerdict.AC));
 
         assertThat(rounds.find(roundId).orElseThrow().status()).isEqualTo(ValidationStatus.INVALIDATED);
@@ -285,14 +285,8 @@ class ValidationServiceTest {
     }
 
     @Test
-    void incompleteOrUnknownCaseVerdictsAreRejectedWithoutChangingTheRound() {
+    void unknownOrDuplicateOrNullCaseVerdictsAreRejectedWithoutChangingTheRound() {
         long first = start().roundId();
-        var missing = verdicts(ValidationVerdict.AC).subList(0, 3);
-        assertThatThrownBy(() -> writeResult(first, "JAVA_21", ENV, null, missing))
-                .isInstanceOf(InvalidValidationResultException.class);
-        assertThat(rounds.find(first).orElseThrow().status()).isEqualTo(ValidationStatus.RUNNING);
-        assertThat(rounds.verdicts).isEmpty();
-
         var duplicate = new ArrayList<>(verdicts(ValidationVerdict.AC));
         duplicate.set(3, duplicate.get(2));
         assertThatThrownBy(() -> writeResult(first, "JAVA_21", ENV, null, duplicate))
@@ -310,6 +304,58 @@ class ValidationServiceTest {
         assertThatThrownBy(() -> writeResult(first, "JAVA_21", ENV, null, nullVerdict))
                 .isInstanceOf(InvalidValidationResultException.class);
         assertThat(rounds.find(first).orElseThrow().status()).isEqualTo(ValidationStatus.RUNNING);
+    }
+
+    @Test
+    void aPartialResultOnlyRecordsThePointsThatRanAndNeverPassesTheRound() {
+        long roundId = start().roundId();
+        // BR-04 stops at the first non-AC point: the remaining rows stay NULL and are not failures.
+        var executed = verdicts(ValidationVerdict.AC).subList(0, 3);
+
+        writeResult(roundId, "JAVA_21", ENV, null, executed);
+
+        ValidationRound round = rounds.find(roundId).orElseThrow();
+        assertThat(round.status()).isEqualTo(ValidationStatus.FAILED);
+        assertThat(rounds.verdicts).hasSize(3);
+        assertThat(rounds.findCaseResults(roundId)).filteredOn(c -> c.caseNo() == 4)
+                .singleElement()
+                .satisfies(c -> assertThat(c.verdict()).isNull());
+    }
+
+    @Test
+    void aRoundLevelFailureWithoutVerdictsFinishesTheRoundFailed() {
+        long roundId = start().roundId();
+
+        writeResult(roundId, "JAVA_21", ENV, "CE: Main.java:4: error: ';' expected", List.of());
+
+        ValidationRound round = rounds.find(roundId).orElseThrow();
+        assertThat(round.status()).isEqualTo(ValidationStatus.FAILED);
+        assertThat(round.failureReason()).isEqualTo("CE: Main.java:4: error: ';' expected");
+        assertThat(rounds.verdicts).isEmpty();
+        assertThat(audit.entries).extracting(ProblemAuditEntry::event)
+                .containsExactly(ProblemAuditEvent.VALIDATION_START, ProblemAuditEvent.VALIDATION_FAIL);
+    }
+
+    @Test
+    void aResultWithNeitherVerdictsNorAFailureReasonIsRejected() {
+        long roundId = start().roundId();
+
+        assertThatThrownBy(() -> writeResult(roundId, "JAVA_21", ENV, null, List.of()))
+                .isInstanceOf(InvalidValidationResultException.class);
+        assertThat(rounds.find(roundId).orElseThrow().status()).isEqualTo(ValidationStatus.RUNNING);
+    }
+
+    @Test
+    void aGroupWithOnlyOneSideCannotBeValidated() {
+        // Specification 002 allows registering one side of a group; validating it is refused, because
+        // an input without its expected output cannot be verified. All four kinds stay present, so
+        // the missing pair is what the rejection is about.
+        manifests.liveByDraft.add(artifact(5L, ArtifactKind.SAMPLE_INPUT, 2, 0));
+
+        assertThatThrownBy(this::start).isInstanceOf(DraftValidationException.class)
+                .hasMessageContaining("both an input and an expected output");
+        assertThat(rounds.rounds).isEmpty();
+        assertThat(executor.executions).isEmpty();
     }
 
     @Test
@@ -444,7 +490,7 @@ class ValidationServiceTest {
 
     private static final class FakePrograms implements DraftProgramRepository {
         private final List<DraftProgram> live = new ArrayList<>(List.of(new DraftProgram(31L, 22L,
-                ValidationLanguage.JAVA_21, PROGRAM_DIGEST, 12L, "Validation.java")));
+                ValidationLanguage.JAVA_21, PROGRAM_DIGEST, 12L, "Validation.java", null)));
 
         @Override public List<DraftProgram> findByDraftId(long draftId) { return live; }
         @Override public java.util.Optional<DraftProgram> find(long draftId, ValidationLanguage language) { return live.stream().filter(p -> p.language() == language).findFirst(); }
@@ -516,6 +562,27 @@ class ValidationServiceTest {
         public Optional<ValidationRound> findLatestInvalidated(long problemId) {
             return rounds.reversed().stream()
                     .filter(round -> round.status() == ValidationStatus.INVALIDATED).findFirst();
+        }
+
+        @Override
+        public Optional<ValidationRound> findPassedRound(long problemId, long draftRevision,
+                                                         String contentDigest, String language,
+                                                         String environmentId) {
+            return rounds.reversed().stream()
+                    .filter(round -> round.status() == ValidationStatus.PASSED)
+                    .filter(round -> round.draftRevision() == draftRevision)
+                    .filter(round -> round.contentDigest().equals(contentDigest))
+                    .filter(round -> round.language().equals(language))
+                    .filter(round -> round.environmentId().equals(environmentId))
+                    .findFirst();
+        }
+
+        @Override
+        public Optional<ValidationRound> findLatestPassedRound(long problemId, long draftRevision) {
+            return rounds.reversed().stream()
+                    .filter(round -> round.status() == ValidationStatus.PASSED)
+                    .filter(round -> round.draftRevision() == draftRevision)
+                    .findFirst();
         }
 
         @Override

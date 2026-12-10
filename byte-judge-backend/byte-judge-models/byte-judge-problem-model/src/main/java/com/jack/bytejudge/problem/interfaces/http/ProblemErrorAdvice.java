@@ -4,6 +4,9 @@ import com.jack.bytejudge.common.core.response.ApiError;
 import com.jack.bytejudge.common.core.response.ApiResponse;
 import com.jack.bytejudge.common.web.CommonErrorAdvice;
 import com.jack.bytejudge.common.web.RequestLogFilter;
+import com.jack.bytejudge.problem.executionmaterial.interfaces.http.ExecutionMaterialController.MaterialAccessDeniedException;
+import com.jack.bytejudge.problem.executionmaterial.interfaces.http.ExecutionMaterialController.MaterialNotFoundException;
+import com.jack.bytejudge.problem.access.domain.ProblemNotAccessibleException;
 import com.jack.bytejudge.problem.admin.application.DraftVersionConflictException;
 import com.jack.bytejudge.problem.admin.domain.AdminIdentityRequiredException;
 import com.jack.bytejudge.problem.admin.domain.DraftValidationException;
@@ -22,6 +25,9 @@ import com.jack.bytejudge.problem.program.domain.InvalidProgramException;
 import com.jack.bytejudge.problem.program.domain.ProgramNotFoundException;
 import com.jack.bytejudge.problem.program.domain.ProgramSlotOccupiedException;
 import com.jack.bytejudge.problem.program.domain.ProgramTooLargeException;
+import com.jack.bytejudge.problem.publication.domain.ProblemNotWithdrawableException;
+import com.jack.bytejudge.problem.publication.domain.PublishGateException;
+import com.jack.bytejudge.problem.publication.interfaces.http.vo.PublicationConflictView;
 import com.jack.bytejudge.problem.validation.domain.InvalidValidationResultException;
 import com.jack.bytejudge.problem.validation.domain.ValidationProgramMissingException;
 import com.jack.bytejudge.problem.validation.domain.ValidationRoundNotFoundException;
@@ -66,6 +72,24 @@ public final class ProblemErrorAdvice extends CommonErrorAdvice {
     @ExceptionHandler(ProblemNotFoundException.class)
     ResponseEntity<ApiResponse<Void>> missingProblem(HttpServletRequest request,
                                                      ProblemNotFoundException failure) {
+        return respond(ApiError.NOT_FOUND, request, failure);
+    }
+
+    /** Internal execution-material reads never explain why a version is unavailable. */
+    @ExceptionHandler(MaterialAccessDeniedException.class)
+    ResponseEntity<ApiResponse<Void>> materialDenied(HttpServletRequest request) {
+        return respond(ApiError.NOT_AUTHENTICATED, request);
+    }
+
+    @ExceptionHandler(MaterialNotFoundException.class)
+    ResponseEntity<ApiResponse<Void>> materialMissing(HttpServletRequest request) {
+        return respond(ApiError.NOT_FOUND, request);
+    }
+
+    /** Public reads never distinguish missing, withdrawn or unreadable versions. */
+    @ExceptionHandler(ProblemNotAccessibleException.class)
+    ResponseEntity<ApiResponse<Void>> inaccessibleProblem(HttpServletRequest request,
+                                                           ProblemNotAccessibleException failure) {
         return respond(ApiError.NOT_FOUND, request, failure);
     }
 
@@ -116,6 +140,28 @@ public final class ProblemErrorAdvice extends CommonErrorAdvice {
                         new ValidationConflictView(failure.currentRevision(),
                                 failure.currentContentDigest()),
                         RequestLogFilter.requestId(request)));
+    }
+
+    /**
+     * The publish gate's refusal. It reuses the frozen {@code 40910} code from the validation
+     * conflict and carries the same echo (current revision + fingerprint) plus the failing clause,
+     * so the client can re-read the draft instead of guessing which comparison failed.
+     */
+    @ExceptionHandler(PublishGateException.class)
+    ResponseEntity<ApiResponse<PublicationConflictView>> publicationConflict(
+            HttpServletRequest request, PublishGateException failure) {
+        return ResponseEntity.status(ApiError.VERSION_CONFLICT.status())
+                .body(ApiResponse.failure(ApiError.VERSION_CONFLICT,
+                        new PublicationConflictView(failure.reason().name(),
+                                failure.currentRevision(), failure.currentContentDigest()),
+                        RequestLogFilter.requestId(request)));
+    }
+
+    /** Withdrawing something that is not being served is a client error, not a server fault. */
+    @ExceptionHandler(ProblemNotWithdrawableException.class)
+    ResponseEntity<ApiResponse<Void>> notWithdrawable(HttpServletRequest request,
+                                                     ProblemNotWithdrawableException failure) {
+        return respond(ApiError.INVALID_REQUEST, request, failure);
     }
 
     /** Both subclasses are more specific than InvalidArtifactException; Spring picks these first. */

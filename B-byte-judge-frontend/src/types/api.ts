@@ -46,12 +46,15 @@ export interface UserStatusReceipt {
   status: UserStatus
 }
 
+// PUBLISHED 表示该题正在服务某个不可变版本；下架后回到 DRAFT，因此只有 DRAFT 可编辑、可删除。
+export type ProblemStatus = 'DRAFT' | 'PUBLISHED' | 'DELETED'
+
 export interface ProblemSummary {
   id: string
   problemNo: number
   title: string
   difficulty: 'EASY' | 'MEDIUM' | 'HARD' | null
-  status: 'DRAFT' | 'DELETED'
+  status: ProblemStatus
   revision: number
   createdAt: string | null
   updatedAt: string | null
@@ -93,6 +96,20 @@ export interface ArtifactOrderItem {
   displayOrder: number
 }
 
+// 校验程序元数据：按语言寻址，没有标识符、没有路径、没有正文。
+export interface DraftProgramView {
+  language: ValidationLanguage
+  contentDigest: string
+  byteSize: number
+  fileName: string
+  updatedAt: string | null
+}
+
+// 上传/替换/删除程序的回执：不带更新时间，但带一个草稿修订号，供下一次写入使用。
+export interface ProgramReceipt extends Omit<DraftProgramView, 'updatedAt'> {
+  revision: number
+}
+
 export interface ProblemDetail extends ProblemSummary {
   everPublished: boolean
   draftId: string
@@ -104,6 +121,47 @@ export interface ProblemDetail extends ProblemSummary {
   timeLimitWallMs: number | null
   memoryLimitMiB: number | null
   artifacts: ArtifactManifest[]
+  programs: DraftProgramView[]
+}
+
+// 发布与下架（规格 006）。版本标识与轮次标识都是雪花 long，按十进制字符串传输。
+export type PublicationVersionStatus = 'PUBLISHED' | 'WITHDRAWN'
+
+export interface PublicationVersion {
+  versionId: string
+  versionNo: number
+  draftRevision: number
+  contentDigest: string
+  language: ValidationLanguage
+  environmentId: string
+  validationRoundId: string
+  status: PublicationVersionStatus
+  publishedAt: string | null
+  withdrawnAt: string | null
+}
+
+// problemStatus 取存储的题目状态：PUBLISHED 表示在服，下架后回到 DRAFT。
+// version 为 null 表示当前没有在服版本（从未发布或已下架）。
+export interface PublicationView {
+  id: string
+  problemNo: number
+  problemStatus: 'DRAFT' | 'PUBLISHED'
+  version: PublicationVersion | null
+  repeated: boolean
+}
+
+export type PublicationGateReason =
+  | 'REVISION_CHANGED'
+  | 'ENVIRONMENT_MISMATCH'
+  | 'CONTENT_CHANGED'
+  | 'VALIDATION_NOT_PASSED'
+  | 'ALREADY_PUBLISHED'
+
+// 409 / 40910 的 data：闸门拒绝的具体子句与服务器当前修订。
+export interface PublicationConflict {
+  reason: PublicationGateReason
+  currentRevision: number
+  currentContentDigest: string
 }
 
 export type ValidationRoundStatus = 'RUNNING' | 'PASSED' | 'FAILED' | 'INVALIDATED'

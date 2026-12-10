@@ -81,6 +81,20 @@ public final class MybatisValidationRoundRepository implements ValidationRoundRe
     }
 
     @Override
+    public Optional<ValidationRound> findPassedRound(long problemId, long draftRevision,
+                                                     String contentDigest, String language,
+                                                     String environmentId) {
+        return Optional.ofNullable(rounds.findPassedRound(problemId, draftRevision, contentDigest,
+                language, environmentId)).map(this::toRound);
+    }
+
+    @Override
+    public Optional<ValidationRound> findLatestPassedRound(long problemId, long draftRevision) {
+        return Optional.ofNullable(rounds.findLatestPassedRound(problemId, draftRevision))
+                .map(this::toRound);
+    }
+
+    @Override
     public int invalidateDraft(long problemId, long draftId, Instant at, long operatorId,
                                String reason) {
         return rounds.invalidateDraft(problemId, draftId, local(at), operatorId, reason);

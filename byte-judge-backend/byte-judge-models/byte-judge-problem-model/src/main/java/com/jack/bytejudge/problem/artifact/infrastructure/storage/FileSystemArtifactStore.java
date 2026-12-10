@@ -81,6 +81,37 @@ public final class FileSystemArtifactStore implements ArtifactStore {
     }
 
     /**
+     * Reads one object back and re-verifies its size and digest. A mismatch is a failure, never empty
+     * content: the validation executor would otherwise run a sandbox against data that is not the data
+     * the frozen snapshot describes.
+     */
+    @Override
+    public byte[] read(String contentDigest, long expectedByteSize) {
+        if (contentDigest == null || !contentDigest.matches("[0-9a-f]{64}")) {
+            throw new ArtifactStorageException("The artifact digest is invalid.");
+        }
+        if (expectedByteSize < 0 || expectedByteSize > maxBytes) {
+            throw new ArtifactStorageException("The artifact size is invalid.");
+        }
+        Path target = targetFor(contentDigest);
+        try {
+            if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                throw new ArtifactStorageException("The artifact object is missing.");
+            }
+            if (Files.size(target) != expectedByteSize) {
+                throw new ArtifactStorageException("The artifact object has a different size.");
+            }
+            byte[] bytes = Files.readAllBytes(target);
+            if (bytes.length != expectedByteSize || !sha256Hex(bytes).equals(contentDigest)) {
+                throw new ArtifactStorageException("The artifact object has a different digest.");
+            }
+            return bytes;
+        } catch (IOException failure) {
+            throw new ArtifactStorageException("The artifact object cannot be read.", failure);
+        }
+    }
+
+    /**
      * Streams through a fixed-size buffer and rejects immediately when the total exceeds the
      * limit, without buffering the complete file or publishing an oversized object.
      */
@@ -158,6 +189,10 @@ public final class FileSystemArtifactStore implements ArtifactStore {
             }
         }
         return HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        return HexFormat.of().formatHex(sha256().digest(bytes));
     }
 
     private Path targetFor(String digest) {

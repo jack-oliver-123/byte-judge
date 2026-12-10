@@ -7,7 +7,9 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import ProblemConflictPanel from '@/components/ProblemConflictPanel.vue'
 import ProblemArtifacts from '@/components/ProblemArtifacts.vue'
+import ProblemProgram from '@/components/ProblemProgram.vue'
 import ProblemValidation from '@/components/ProblemValidation.vue'
+import ProblemPublication from '@/components/ProblemPublication.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import {
   Select,
@@ -19,13 +21,19 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { useDraftSession } from '@/features/draft/use-draft-session'
 import { registerEditingLeaveState } from '@/lib/editing-guard'
+import { isDraftReadOnly, publishedReadOnlyNote } from '@/lib/publication'
+import { rememberPublished } from '@/lib/publication-history'
 import { difficultyLabels, unsetDifficultyLabel } from '@/lib/problem-options'
 import { resourceFields, textFields } from '@/lib/problem-fields'
+import type { ValidationStatusDetail } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const session = useDraftSession(auth)
+// D4 未冻结 environmentId 的具体取值（规格 004 R4），由部署配置注入，不在前端硬编码。
+// 校验与发布共用同一个标识：两边不一致时服务端会以 ENVIRONMENT_MISMATCH 拒绝。
+const validationEnvironmentId = import.meta.env.VITE_VALIDATION_ENVIRONMENT_ID ?? ''
+const session = useDraftSession(auth, { environmentId: validationEnvironmentId })
 const {
   detail,
   form,
@@ -71,6 +79,16 @@ const artifactMessage = computed(() =>
   [uploadMessage.value, maintenanceMessage.value].filter(Boolean).join(' '),
 )
 const {
+  current: program,
+  uploading: programBusy,
+  message: programMessage,
+  needsRefresh: programPending,
+  upload: uploadProgram,
+  replace: replaceProgram,
+  remove: deleteProgram,
+  recheck: recheckProgram,
+} = session.program
+const {
   cacheNow,
   writing,
   hasUnsavedWork,
@@ -78,14 +96,58 @@ const {
   shouldWarnBeforeUnload,
   leaveConfirmation,
 } = session.navigation
+const {
+  state: publicationState,
+  loading: publicationLoading,
+  busy: publicationBusy,
+  message: publicationMessage,
+  failure: publicationFailure,
+  needsConfirm: publicationNeedsConfirm,
+  blocked: publicationBlocked,
+  publish: publishProblem,
+  withdraw: withdrawProblem,
+  recheck: recheckPublication,
+} = session.publication
 const formElement = ref<HTMLFormElement | null>(null)
 const conflictVisible = ref(true)
+// 校验区块自己读取并轮询当前轮次，这里只接收它的结论，供发布前置条件使用。
+const validation = ref<ValidationStatusDetail | null>(null)
 
-// D4 未冻结 environmentId 的具体取值（规格 004 R4），由部署配置注入，不在前端硬编码。
-const validationEnvironmentId = import.meta.env.VITE_VALIDATION_ENVIRONMENT_ID ?? ''
+// 已发布题目按只读处理，原因见 lib/publication.ts 的 publishedReadOnlyNote。
+const readOnly = computed(() => (detail.value ? isDraftReadOnly(detail.value.status) : false))
+const readOnlyNote = computed(() => (detail.value ? publishedReadOnlyNote(detail.value.status) : null))
+const publishing = computed(() => publicationBusy.value !== null)
+const locked = computed(() => frozen.value || readOnly.value)
 
 function load() {
   return session.load(String(route.params.id))
+}
+
+// 详情带 everPublished：回到题库列表时，这一项证据让下架后的题目显示「已下架」而不是草稿。
+watch(
+  detail,
+  (value) => {
+    if (value?.everPublished) rememberPublished(value.id)
+  },
+  { immediate: true },
+)
+
+function onValidationStatus(value: ValidationStatusDetail | null) {
+  validation.value = value
+}
+
+function gotoValidation() {
+  document.getElementById('validation-heading')?.scrollIntoView({ block: 'center' })
+}
+
+// 闸门提示「刷新」时只在没有本地改动时重新读取，避免覆盖尚未保存的输入。
+function reloadDraftAfterGate() {
+  if (dirty.value || conflict.value) {
+    session.editor.message.value =
+      '当前有尚未保存的修改或未处理的冲突，未自动刷新。请先保存草稿或处理冲突，再重新读取服务器内容。'
+    return
+  }
+  void load()
 }
 
 async function save() {
@@ -161,6 +223,7 @@ onBeforeUnmount(() => {
       >
     </header>
     <p v-if="loading" role="status">正在读取草稿…</p>
+    <p v-if="readOnlyNote" class="notice" role="status">{{ readOnlyNote }}</p>
     <p v-if="message" class="error" role="alert">{{ message }}</p>
     <p v-if="cacheNotice" class="notice" role="status">{{ cacheNotice }}</p>
     <p v-if="copied" class="notice" role="status">{{ copied }}</p>
@@ -220,7 +283,7 @@ onBeforeUnmount(() => {
         {{ detail.updatedAt ?? '—' }}
       </p>
       <p role="status" aria-live="polite">{{ status }}</p>
-      <fieldset :disabled="frozen">
+      <fieldset :disabled="locked">
         <legend>基本信息</legend>
         <div class="field">
           <Label for="draft-title">标题</Label
@@ -236,7 +299,7 @@ onBeforeUnmount(() => {
           <Label for="draft-difficulty">难度</Label>
           <Select
             :model-value="form.difficulty || 'UNSET'"
-            :disabled="frozen"
+            :disabled="locked"
             @update:model-value="form.difficulty = $event === 'UNSET' ? '' : String($event)"
           >
             <SelectTrigger id="draft-difficulty"><SelectValue /></SelectTrigger>
@@ -279,20 +342,20 @@ onBeforeUnmount(() => {
           <p id="error-tags" class="error">{{ errors.tags }}</p>
         </div>
       </fieldset>
-      <fieldset :disabled="frozen">
+      <fieldset :disabled="locked">
         <legend>题面与说明</legend>
         <div v-for="field in textFields" :key="field.key" class="field">
           <MarkdownEditor
             :id="`draft-${field.key}`"
             v-model="form[field.key]"
             :label="field.label"
-            :disabled="frozen"
+            :disabled="locked"
             :error="errors[field.key]"
             :rows="field.key === 'statement' ? 12 : 5"
           />
         </div>
       </fieldset>
-      <fieldset :disabled="frozen">
+      <fieldset :disabled="locked">
         <legend>资源限制（可分别留空）</legend>
         <div class="resources">
           <div v-for="field in resourceFields" :key="field.key" class="field">
@@ -322,7 +385,7 @@ onBeforeUnmount(() => {
             >{{ verifying ? '正在读取服务器…' : '重新确认保存结果' }}</Button
           >
           <Button v-if="authLost" type="button" @click="relogin">重新登录并返回本页</Button>
-          <Button type="submit" :disabled="!dirty || frozen || stopped || restore">{{
+          <Button type="submit" :disabled="!dirty || locked || stopped || restore || publishing">{{
             saving ? '正在保存…' : '保存草稿'
           }}</Button>
         </div>
@@ -349,7 +412,7 @@ onBeforeUnmount(() => {
       v-show="!conflict"
       :key="detail.id"
       :artifacts="detail.artifacts"
-      :disabled="uploadDisabled"
+      :disabled="uploadDisabled || readOnly"
       :busy="uploading"
       :can-refresh="!!uploadPending && !authLost"
       :message="artifactMessage"
@@ -363,16 +426,57 @@ onBeforeUnmount(() => {
       @reorder="reorderArtifacts"
       @recheck-maintenance="recheckMaintenance"
     />
+    <ProblemProgram
+      v-if="detail"
+      v-show="!conflict"
+      :key="`program-${detail.id}`"
+      :program="program"
+      :disabled="uploadDisabled || readOnly"
+      :busy="programBusy"
+      :can-refresh="!!programPending && !authLost"
+      :message="programMessage"
+      @upload="uploadProgram"
+      @replace="replaceProgram"
+      @remove="deleteProgram"
+      @recheck="recheckProgram"
+    />
     <ProblemValidation
       v-if="detail"
       v-show="!conflict"
       :key="detail.id"
       :problem-id="detail.id"
       :revision="detail.revision"
-      :disabled="frozen || stopped || authLost"
+      :disabled="frozen || stopped || authLost || readOnly"
       :environment-id="validationEnvironmentId"
       @login-required="openLoginRequired"
       @revision-conflict="onValidationConflict"
+      @status-change="onValidationStatus"
+    />
+    <ProblemPublication
+      v-if="detail"
+      v-show="!conflict"
+      :key="`publication-${detail.id}`"
+      :problem-no="detail.problemNo"
+      :title="detail.title"
+      :revision="detail.revision"
+      :status="detail.status"
+      :environment-id="validationEnvironmentId"
+      :validation="validation"
+      :has-program="!!program"
+      :dirty="dirty"
+      :disabled="frozen || stopped || authLost"
+      :state="publicationState"
+      :loading="publicationLoading"
+      :busy="publicationBusy"
+      :message="publicationMessage"
+      :failure="publicationFailure"
+      :needs-confirm="publicationNeedsConfirm"
+      :blocked="publicationBlocked"
+      @publish="publishProblem"
+      @withdraw="withdrawProblem"
+      @recheck="recheckPublication"
+      @reload-draft="reloadDraftAfterGate"
+      @goto-validation="gotoValidation"
     />
   </section>
 </template>

@@ -38,6 +38,8 @@ import {
 
 import { useDraftUpload } from './use-draft-upload'
 import { useArtifactMaintenance } from './use-artifact-maintenance'
+import { useDraftProgram } from './use-draft-program'
+import { useDraftPublication } from './use-draft-publication'
 
 interface DraftSessionAuth {
   readonly identity: AuthIdentity | null
@@ -45,7 +47,13 @@ interface DraftSessionAuth {
   restore(): Promise<boolean>
 }
 
-export function useDraftSession(auth: DraftSessionAuth) {
+interface DraftSessionOptions {
+  /** 发布环境标识，由部署配置注入；缺省时发布前置条件不满足。 */
+  environmentId?: string
+}
+
+export function useDraftSession(auth: DraftSessionAuth, options: DraftSessionOptions = {}) {
+  const environmentId = options.environmentId ?? ''
   const detail = ref<ProblemDetail | null>(null)
   const loading = ref(true)
   const saving = ref(false)
@@ -138,6 +146,8 @@ export function useDraftSession(auth: DraftSessionAuth) {
     uploadPending: uploads.needsRefresh.value,
     maintaining: maintenance.maintaining.value,
     maintenancePending: maintenance.needsRefresh.value,
+    programUploading: program.uploading.value,
+    programPending: program.needsRefresh.value,
     detailRevision: detail.value?.revision ?? null,
     restoredRevision: restoredRevision.value,
   }))
@@ -152,6 +162,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
     baseline.value = formSignature(form)
     uploads.clearMessage()
     maintenance.clearMessage()
+    program.clearMessage()
     conflict.value = null
     restore.value = null
     pending.value = null
@@ -192,6 +203,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
     detail.value = null
     uploads.reset()
     maintenance.reset()
+    program.reset()
     saving.value = false
     verifying.value = false
     stopped.value = false
@@ -559,6 +571,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
     restoredRevision.value = null
     uploads.clearMessage()
     maintenance.clearMessage()
+    program.clearMessage()
     detail.value = server
     conflict.value = null
     stopped.value = false
@@ -576,6 +589,7 @@ export function useDraftSession(auth: DraftSessionAuth) {
     restoredRevision.value = null
     uploads.clearMessage()
     maintenance.clearMessage()
+    program.clearMessage()
     detail.value = server
     conflict.value = null
     stopped.value = false
@@ -644,8 +658,43 @@ export function useDraftSession(auth: DraftSessionAuth) {
       copyFallback.value = true
     },
   })
+  const program = useDraftProgram({
+    detail,
+    disabled: uploadDisabled,
+    saving,
+    authLost,
+    csrfExpired,
+    cacheNow,
+    beginRequest,
+    adoptDetail: adoptArtifactDetail,
+    onLoginRequired: openLoginRequired,
+    onStopped: () => {
+      stopped.value = true
+      copyFallback.value = true
+    },
+  })
+  // 发布与下架只改题目状态，不改草稿内容：成功后把服务器返回的状态写回详情，
+  // 编辑页据此切换到只读（已发布）或恢复可编辑（下架后）。
+  const publication = useDraftPublication({
+    detail,
+    dirty,
+    disabled: computed(() => frozen.value || stopped.value || authLost.value),
+    csrfExpired,
+    environmentId,
+    beginRequest,
+    adoptStatus: (status) => {
+      const current = detail.value
+      if (current && current.status !== status) detail.value = { ...current, status }
+    },
+    onLoginRequired: openLoginRequired,
+  })
   const writing = computed(
-    () => saving.value || uploads.uploading.value || maintenance.maintaining.value,
+    () =>
+      saving.value ||
+      uploads.uploading.value ||
+      maintenance.maintaining.value ||
+      program.uploading.value ||
+      publication.busy.value !== null,
   )
   const hasUnsavedWork = computed(
     () =>
@@ -655,7 +704,8 @@ export function useDraftSession(auth: DraftSessionAuth) {
         pending.value ||
         restore.value ||
         uploads.needsRefresh.value ||
-        maintenance.needsRefresh.value
+        maintenance.needsRefresh.value ||
+        program.needsRefresh.value
       ),
   )
   const shouldWarnBeforeUnload = computed(() => writing.value || hasUnsavedWork.value)
@@ -667,9 +717,13 @@ export function useDraftSession(auth: DraftSessionAuth) {
   })
 
   function leaveConfirmation() {
-    if (uploads.needsRefresh.value || maintenance.needsRefresh.value) {
+    if (
+      uploads.needsRefresh.value ||
+      maintenance.needsRefresh.value ||
+      program.needsRefresh.value
+    ) {
       const lost = cacheFailure ? '修改也未能暂存到本标签页，离开会丢失当前输入。' : ''
-      return `${dirty.value ? '修改尚未保存到服务器，' : ''}测试数据清单尚未确认。${lost}离开后重新进入此题将读取服务器清单。确认离开？`
+      return `${dirty.value ? '修改尚未保存到服务器，' : ''}测试数据或校验程序尚未确认。${lost}离开后重新进入此题将读取服务器清单。确认离开？`
     }
     return cacheFailure
       ? '修改尚未保存到服务器，且未能暂存到本标签页。离开会丢失当前输入，建议先复制全部字段。确认离开？'
@@ -704,6 +758,8 @@ export function useDraftSession(auth: DraftSessionAuth) {
       Object.assign(form, emptyForm())
       uploads.reset()
       maintenance.reset()
+      program.reset()
+      publication.reset()
       verifying.value = false
       saving.value = false
       loading.value = false
@@ -779,6 +835,17 @@ export function useDraftSession(auth: DraftSessionAuth) {
       reorder: maintenance.reorder,
       recheckMaintenance: maintenance.recheck,
     },
+    program: {
+      current: program.current,
+      uploading: program.uploading,
+      message: program.message,
+      needsRefresh: program.needsRefresh,
+      upload: program.upload,
+      replace: program.replace,
+      remove: program.remove,
+      recheck: program.recheck,
+    },
+    publication,
     navigation: {
       cacheNow,
       writing,

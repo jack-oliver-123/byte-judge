@@ -15,6 +15,9 @@ export interface DraftSignals {
   /** Optional so callers that only model draft saving keep the original projection. */
   maintaining?: boolean
   maintenancePending?: boolean
+  /** 校验程序的上传/替换/删除与测试数据上传同等对待：运行中冻结编辑，未确认时禁止继续写。 */
+  programUploading?: boolean
+  programPending?: boolean
   detailRevision: number | null
   restoredRevision: number | null
 }
@@ -24,6 +27,7 @@ export interface DraftSignals {
 interface DraftControlData {
   uploadPending: boolean
   maintenancePending: boolean
+  programPending: boolean
   detailRevision: number | null
   restoredRevision: number | null
 }
@@ -36,6 +40,7 @@ export type DraftViewState = (
   | { kind: 'saving' }
   | { kind: 'uploading' }
   | { kind: 'maintaining' }
+  | { kind: 'program' }
   | { kind: 'pending' }
   | { kind: 'auth-lost' }
   | { kind: 'conflict'; restorePending: boolean }
@@ -51,12 +56,14 @@ export function toDraftViewState(signals: DraftSignals): DraftViewState {
   const control: DraftControlData = {
     uploadPending: signals.uploadPending,
     maintenancePending: !!signals.maintenancePending,
+    programPending: !!signals.programPending,
     detailRevision: signals.detailRevision,
     restoredRevision: signals.restoredRevision,
   }
   if (signals.saving) return { kind: 'saving', ...control }
   if (signals.uploading) return { kind: 'uploading', ...control }
   if (signals.maintaining) return { kind: 'maintaining', ...control }
+  if (signals.programUploading) return { kind: 'program', ...control }
   if (signals.pending) return { kind: 'pending', ...control }
   if (signals.authLost) return { kind: 'auth-lost', ...control }
   if (signals.conflict) return { kind: 'conflict', restorePending: signals.restore, ...control }
@@ -82,6 +89,8 @@ export function statusText(state: DraftViewState): string {
       return '正在读取或上传测试数据…'
     case 'maintaining':
       return '正在维护测试数据…'
+    case 'program':
+      return '正在上传校验程序…'
     case 'pending':
       return '保存结果待确认，正在等待先读取服务器内容'
     case 'auth-lost':
@@ -109,9 +118,11 @@ export function isFrozen(state: DraftViewState): boolean {
   return (
     state.uploadPending ||
     state.maintenancePending ||
+    state.programPending ||
     state.kind === 'saving' ||
     state.kind === 'uploading' ||
     state.kind === 'maintaining' ||
+    state.kind === 'program' ||
     state.kind === 'pending' ||
     state.kind === 'auth-lost' ||
     state.kind === 'restoring' ||
@@ -125,6 +136,7 @@ export function canUpload(state: DraftViewState): boolean {
     !isFrozen(state) &&
     state.kind !== 'stopped' &&
     !state.maintenancePending &&
+    !state.programPending &&
     state.kind !== 'conflict' &&
     (state.restoredRevision === null || state.restoredRevision === state.detailRevision)
   )

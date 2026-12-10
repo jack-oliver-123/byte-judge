@@ -31,6 +31,22 @@ public interface ValidationRoundRepository {
 
     Optional<ValidationRound> findLatestInvalidated(long problemId);
 
+    /**
+     * The newest round that proved exactly this frozen input, used by the publish gate (spec 004
+     * D5). All four facts must match: a round that passed on another revision, another digest or
+     * another language/environment proves nothing about the draft being published.
+     */
+    Optional<ValidationRound> findPassedRound(long problemId, long draftRevision,
+                                              String contentDigest, String language,
+                                              String environmentId);
+
+    /**
+     * The newest PASSED round for one draft revision, whatever its digest or environment. It never
+     * satisfies the gate by itself; it lets the refusal say which of the three comparisons failed
+     * instead of collapsing every case into "not verified".
+     */
+    Optional<ValidationRound> findLatestPassedRound(long problemId, long draftRevision);
+
     /** Marks RUNNING/PASSED/FAILED rows INVALIDATED; returns the number changed. */
     int invalidateDraft(long problemId, long draftId, Instant at, long operatorId, String reason);
 

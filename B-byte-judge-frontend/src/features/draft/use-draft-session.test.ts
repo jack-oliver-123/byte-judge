@@ -25,6 +25,7 @@ const draft: ProblemDetail = {
   timeLimitWallMs: null,
   memoryLimitMiB: null,
   artifacts: [],
+  programs: [],
 }
 const receipt: ArtifactManifest = {
   artifactId: '300',

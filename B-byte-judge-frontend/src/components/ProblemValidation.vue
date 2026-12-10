@@ -16,6 +16,7 @@ import { ApiError, clearCsrf, csrfHeader, requestIdSuffix, writeFailure } from '
 import { ApiCode, errorAction, hasApiCode } from '@/lib/error-action'
 import { artifactKindLabels } from '@/lib/problem-options'
 import { formatShanghaiDateTime } from '@/lib/shanghai-time'
+import { validationStartFailure } from '@/lib/validation-start'
 import {
   getLatestValidation,
   getValidationCases,
@@ -40,6 +41,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'login-required': [requestId: string | null]
   'revision-conflict': [requestId: string | null]
+  // 发布前置条件要读当前轮次状态，这里把读取结果交给父组件，避免再发一次 GET latest。
+  'status-change': [detail: ValidationStatusDetail | null]
 }>()
 
 const statusLabels: Record<ValidationStatus, string> = {
@@ -76,6 +79,8 @@ const starting = ref(false)
 const stale = ref(false)
 const blocked = ref(false)
 const invalidated = ref(false)
+// 发起请求已送达但结果未知：只允许重新读取状态，不自动重发校验请求。
+const startUnknown = ref(false)
 const message = ref('')
 let sequence = 0
 let pollTimer: number | undefined
@@ -109,11 +114,15 @@ function stopPolling() {
   }
 }
 
+// 轮询间隔沿用既有实现；界面文案从这里取值，避免和真实间隔脱节。
+const pollIntervalMs = 3000
+const pollIntervalSeconds = pollIntervalMs / 1000
+
 function schedulePoll(current: number) {
   stopPolling()
   pollTimer = window.setTimeout(() => {
     void refreshStatus(current, true)
-  }, 3000)
+  }, pollIntervalMs)
 }
 
 function requestSuffix(error: unknown): string {
@@ -192,12 +201,16 @@ async function start() {
   const revision = props.revision
   starting.value = true
   stale.value = false
+  startUnknown.value = false
   message.value = ''
   let sent = false
   try {
     const headers = await csrfHeader()
     if (current !== sequence || revision !== props.revision) return
     sent = true
+    // 校验是同步长请求：服务端跑完全部测试点才回答，因此先说明等待预期与离开页面的后果。
+    message.value =
+      '校验请求已发出：同步校验最长可能需要数分钟，期间可以离开本页。系统不会自动重试，返回本页时会读取当前轮次状态。'
     const round = await startValidation(
       props.problemId,
       { language, environmentId: props.environmentId, expectedRevision: revision },
@@ -257,15 +270,25 @@ async function start() {
       } else {
         message.value = `服务器拒绝了本次校验，请稍后重试。${suffix}`
       }
-    } else if (!sent) {
-      message.value = `未能获取安全凭据，请稍后手动重试校验。${suffix}`
     } else {
-      message.value = `校验结果待确认：本次请求可能未生效，正在读取最新状态。${suffix}`
-      void refreshStatus(current, true)
+      // 凭据没拿到 = 请求未送达；已发出但没拿到响应 = 已送达但结果未知。
+      // 两种情况都不自动重发 POST，只用一次 GET latest 确认当前轮次。
+      const outcome = validationStartFailure(error, sent)
+      message.value = `${outcome.message}${suffix}`
+      if (outcome.delivery === 'sent-unknown') {
+        startUnknown.value = true
+        void refreshStatus(current, true)
+      }
     }
   } finally {
     starting.value = false
   }
+}
+
+function recheckAfterUnknown() {
+  if (starting.value || loadingStatus.value) return
+  startUnknown.value = false
+  void refreshStatus(sequence, true)
 }
 
 watch(
@@ -280,11 +303,15 @@ watch(
     stale.value = false
     blocked.value = false
     invalidated.value = false
+    startUnknown.value = false
     message.value = ''
     void refreshStatus(sequence)
   },
   { immediate: true },
 )
+// 离开页面再回来时，上面的 watch 用 GET latest 恢复当前轮次；这里把同一份状态交给父组件，
+// 让发布前置条件与本区块显示的是同一轮次，而不是各读一次。
+watch(latest, (value) => emit('status-change', value), { immediate: true })
 onBeforeUnmount(() => {
   sequence++
   stopPolling()
@@ -316,6 +343,12 @@ onBeforeUnmount(() => {
     <Alert v-if="isInvalidated" variant="destructive">
       <AlertDescription>修改后旧验证已失效，请重新校验。</AlertDescription>
     </Alert>
+    <p v-if="starting" class="text-muted-foreground text-sm" role="status">
+      正在等待同步校验结果，最长可能需要数分钟；可以离开本页，返回时会读取当前轮次状态。
+    </p>
+    <p v-else-if="status === 'RUNNING'" class="text-muted-foreground text-sm" role="status">
+      校验进行中：页面每 {{ pollIntervalSeconds }} 秒读取一次最新状态，离开本页不会中断校验，返回后继续读取。
+    </p>
     <p v-if="message" class="text-sm wrap-anywhere" role="status">{{ message }}</p>
     <dl class="grid gap-2 text-sm sm:grid-cols-2">
       <div>
@@ -351,9 +384,18 @@ onBeforeUnmount(() => {
         <dd class="wrap-anywhere">{{ latest?.failureReason ?? '—' }}</dd>
       </div>
     </dl>
-    <div>
+    <div class="flex flex-wrap items-center gap-2">
       <Button type="button" :disabled="!canStart" @click="start">
-        {{ starting ? '正在发起校验…' : '发起校验' }}
+        {{ starting ? '正在等待校验结果…' : '发起校验' }}
+      </Button>
+      <Button
+        v-if="startUnknown"
+        type="button"
+        variant="outline"
+        :disabled="starting || loadingStatus"
+        @click="recheckAfterUnknown"
+      >
+        重新读取校验状态
       </Button>
       <p v-if="!environmentId" class="text-muted-foreground mt-2 text-sm">
         尚未配置 Java 21 环境标识，无法发起校验。

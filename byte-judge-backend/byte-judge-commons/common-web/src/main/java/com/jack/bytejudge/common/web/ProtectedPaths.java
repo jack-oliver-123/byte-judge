@@ -14,7 +14,8 @@ public final class ProtectedPaths {
     private ProtectedPaths() { }
 
     public static boolean isProtected(String path) {
-        return path.equals("/api/v1/users/me") || path.startsWith("/api/v1/admin/")
+        return path.equals("/api/v1/users/me") || path.startsWith("/api/v1/users/me/")
+                || path.startsWith("/api/v1/admin/")
                 || path.startsWith("/api/v1/me/");
     }
 

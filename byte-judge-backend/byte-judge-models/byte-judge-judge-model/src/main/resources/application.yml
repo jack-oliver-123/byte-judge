@@ -11,11 +11,38 @@ spring:
         ip: ${SERVICE_IP:127.0.0.1}
 byte-judge:
   sandbox:
-    # go-judge HTTP endpoint. The service starts without a sandbox; only a real call fails.
+    # Shared default for both pools. Production must override compile-base-url and run-base-url with
+    # two go-judge instances: BR-05 gives compilation a 256 MiB / 4096 file writable quota and a
+    # single test point 64 MiB / 1024 files, and one instance serves only one mount configuration.
     base-url: ${BYTE_JUDGE_SANDBOX_BASE_URL:http://127.0.0.1:5050}
+    compile-base-url: ${BYTE_JUDGE_SANDBOX_COMPILE_BASE_URL:${BYTE_JUDGE_SANDBOX_BASE_URL:http://127.0.0.1:5050}}
+    run-base-url: ${BYTE_JUDGE_SANDBOX_RUN_BASE_URL:${BYTE_JUDGE_SANDBOX_BASE_URL:http://127.0.0.1:5050}}
     connect-timeout: ${BYTE_JUDGE_SANDBOX_CONNECT_TIMEOUT:2s}
     # /run answers only after the command finished, so this must exceed the largest clockLimit.
     read-timeout: ${BYTE_JUDGE_SANDBOX_READ_TIMEOUT:60s}
+  execution:
+    # Internal caller identity for POST /internal/v1/executions; the credential has no default, so a
+    # deployment that forgets it fails at startup instead of accepting unauthenticated work.
+    internal-service-name: ${BYTE_JUDGE_INTERNAL_JUDGE_SERVICE_NAME:problem}
+    internal-credential: ${BYTE_JUDGE_INTERNAL_JUDGE_CREDENTIAL}
+    # 64 MiB covers 20 points x (1 MiB input + 1 MiB expected output) after base64 encoding.
+    max-request-bytes: ${BYTE_JUDGE_EXECUTION_MAX_REQUEST_BYTES:67108864}
+    # The only language of the first phase. The id is the immutable environment identifier the problem
+    # service freezes into the validation content digest; it must match exactly, with no fallback.
+    environments:
+      - id: ${BYTE_JUDGE_JAVA21_ENVIRONMENT_ID:java21-temurin-21.0.11}
+        javac-path: /usr/lib/jvm/bin/javac
+        java-path: /usr/lib/jvm/bin/java
+        source-file-name: Main.java
+        main-class: Main
+        extra-jvm-flags:
+          - -XX:+UseSerialGC
+        heap-percent-of-limit: 75
+  user-run:
+    # Dedicated internal identity for the submission service's user-run calls. Separate from the
+    # frozen publish-validation credential so neither caller can impersonate the other.
+    service-name: ${BYTE_JUDGE_USER_RUN_SERVICE_NAME:submission}
+    credential: ${BYTE_JUDGE_INTERNAL_USER_RUN_CREDENTIAL}
 server:
   port: ${SERVER_PORT:8085}
 logging:

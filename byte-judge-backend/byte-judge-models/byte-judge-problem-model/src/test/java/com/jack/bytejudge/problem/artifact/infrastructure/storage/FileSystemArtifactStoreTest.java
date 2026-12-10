@@ -119,6 +119,50 @@ class FileSystemArtifactStoreTest {
     }
 
     @Test
+    void storedContentReadsBackByteForByte() throws IOException {
+        ArtifactStore store = store();
+        ArtifactStore.StoredArtifact stored = store.store(new ByteArrayInputStream(CONTENT));
+
+        assertThat(store.read(stored.contentDigest(), stored.byteSize())).isEqualTo(CONTENT);
+    }
+
+    @Test
+    void emptyContentReadsBackAsEmptyContent() {
+        ArtifactStore store = store();
+        ArtifactStore.StoredArtifact stored = store.store(new ByteArrayInputStream(new byte[0]));
+
+        assertThat(store.read(stored.contentDigest(), 0)).isEmpty();
+    }
+
+    @Test
+    void readingFailsClosedWhenTheObjectIsMissingOrTamperedWith() throws IOException {
+        ArtifactStore store = store();
+        ArtifactStore.StoredArtifact stored = store.store(new ByteArrayInputStream(CONTENT));
+
+        // A digest that was never stored must not read as empty content.
+        assertThatThrownBy(() -> store.read(sha256Hex(new byte[]{0x01}), 1))
+                .isInstanceOf(ArtifactStorageException.class);
+
+        // A size that does not match the frozen snapshot is refused before any bytes are returned.
+        assertThatThrownBy(() -> store.read(stored.contentDigest(), stored.byteSize() + 1))
+                .isInstanceOf(ArtifactStorageException.class);
+
+        byte[] tampered = CONTENT.clone();
+        tampered[0] ^= 0x01;
+        Files.write(onlyObject(), tampered);
+        assertThatThrownBy(() -> store.read(stored.contentDigest(), stored.byteSize()))
+                .isInstanceOf(ArtifactStorageException.class);
+    }
+
+    @Test
+    void aMalformedDigestIsRefusedWithoutTouchingTheVolume() {
+        assertThatThrownBy(() -> store().read("../objects/x", 1))
+                .isInstanceOf(ArtifactStorageException.class);
+        assertThatThrownBy(() -> store().read(null, 1))
+                .isInstanceOf(ArtifactStorageException.class);
+    }
+
+    @Test
     void concurrentUploadsOfIdenticalContentConvergeOnOneObject() throws Exception {
         ArtifactStore store = store();
         int writers = 8;
