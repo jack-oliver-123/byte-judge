@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { getStatistics } from '@/api/submissions'
-import { errorMessage } from '@/lib/poll'
-import { formatTime } from '@/lib/format'
+import { errorAction } from '@/lib/error-action'
 import type { Statistics } from '@/types/api'
 
 const stats = ref<Statistics | null>(null)
@@ -15,7 +14,7 @@ async function load() {
   try {
     stats.value = await getStatistics()
   } catch (error) {
-    notice.value = errorMessage(error)
+    notice.value = errorAction(error).message
   } finally {
     loading.value = false
   }
@@ -30,24 +29,22 @@ onMounted(load)
     <el-alert v-if="notice" :title="notice" type="warning" show-icon class="block" />
     <template v-if="stats">
       <el-row :gutter="16" class="block">
-        <el-col :span="6">
-          <el-statistic title="受理提交" :value="stats.submissionCount" />
+        <el-col :span="8">
+          <el-statistic title="受理提交" :value="stats.submissions" />
         </el-col>
-        <el-col :span="6">
-          <el-statistic title="有效 AC" :value="stats.acceptedCount" />
+        <el-col :span="8">
+          <el-statistic title="有效 AC" :value="stats.accepted" />
         </el-col>
-        <el-col :span="6">
-          <el-statistic title="通过题目" :value="stats.solvedProblemCount" />
+        <el-col :span="8">
+          <el-statistic title="通过题目" :value="stats.passedProblems" />
         </el-col>
       </el-row>
-      <p v-if="stats.updatedAt" class="updated">最近更新：{{ formatTime(stats.updatedAt) }}</p>
-      <p class="updated">统计只含正式提交，不含自定义运行与管理员发布校验。</p>
-      <el-card header="已通过题目">
-        <el-table :data="stats.solvedProblems ?? []" stripe>
-          <el-table-column prop="problemNo" label="题号" width="90" />
-          <el-table-column prop="title" label="标题" />
+      <p class="updated">统计只含有效 AC 的正式提交，不含自定义运行与管理员发布校验。</p>
+      <el-card header="已通过题目 ID">
+        <p v-if="!stats.passedProblemIds.length" class="hint">暂无通过题目。</p>
+        <el-table v-else :data="stats.passedProblemIds.map((id) => ({ id }))" stripe>
+          <el-table-column prop="id" label="题目 ID" />
         </el-table>
-        <p v-if="!stats.solvedProblems?.length">暂无通过题目。</p>
       </el-card>
     </template>
   </div>
@@ -60,6 +57,9 @@ onMounted(load)
 .updated {
   font-size: 12px;
   color: var(--el-text-color-secondary);
-  margin-top: -8px;
+}
+.hint {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
 }
 </style>

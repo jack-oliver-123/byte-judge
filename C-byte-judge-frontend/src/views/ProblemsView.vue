@@ -3,21 +3,18 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getProblems } from '@/api/problems'
-import { useAuthStore } from '@/stores/auth'
 import { errorAction } from '@/lib/error-action'
-import { difficultyLabels, practiceStatusLabels } from '@/lib/format'
-import type { Difficulty, PracticeStatus, ProblemSummary } from '@/types/api'
+import { difficultyLabels } from '@/lib/format'
+import type { Difficulty, ProblemSummary } from '@/types/api'
 
 const router = useRouter()
-const auth = useAuthStore()
 const loading = ref(false)
 const items = ref<ProblemSummary[]>([])
 const total = ref(0)
 const query = reactive({
   keyword: '',
   difficulty: '' as Difficulty | '',
-  tag: '',
-  status: '' as PracticeStatus | '',
+  tags: '',
   pageNum: 1,
   pageSize: 20,
 })
@@ -25,10 +22,7 @@ const query = reactive({
 async function load() {
   loading.value = true
   try {
-    const page = await getProblems({
-      ...query,
-      status: auth.identity ? query.status : '',
-    })
+    const page = await getProblems({ ...query })
     items.value = page.items
     total.value = page.total
   } catch (error) {
@@ -48,8 +42,7 @@ function search() {
 function reset() {
   query.keyword = ''
   query.difficulty = ''
-  query.tag = ''
-  query.status = ''
+  query.tags = ''
   query.pageNum = 1
   void load()
 }
@@ -82,14 +75,12 @@ onMounted(load)
         </el-select>
       </el-form-item>
       <el-form-item>
-        <el-input v-model="query.tag" placeholder="标签" clearable style="width: 140px" />
-      </el-form-item>
-      <el-form-item v-if="auth.identity">
-        <el-select v-model="query.status" placeholder="我的状态" clearable style="width: 130px">
-          <el-option label="未尝试" value="NOT_TRIED" />
-          <el-option label="已尝试" value="TRIED" />
-          <el-option label="已通过" value="PASSED" />
-        </el-select>
+        <el-input
+          v-model="query.tags"
+          placeholder="标签，多个用逗号分隔"
+          clearable
+          style="width: 180px"
+        />
       </el-form-item>
       <el-form-item>
         <el-button type="primary" @click="search">搜索</el-button>
@@ -110,11 +101,6 @@ onMounted(load)
           <el-tag v-for="tag in row.tags ?? []" :key="tag" size="small" class="tag-item">
             {{ tag }}
           </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="auth.identity" label="我的状态" width="110">
-        <template #default="{ row }">
-          {{ row.practiceStatus ? practiceStatusLabels[row.practiceStatus as PracticeStatus] : '—' }}
         </template>
       </el-table-column>
       <template #empty>

@@ -34,19 +34,6 @@ export const useAuthStore = defineStore('auth', () => {
     return me
   }
 
-  async function register(
-    account: string,
-    password: string,
-    confirmPassword: string,
-  ): Promise<AuthIdentity> {
-    const current = ++generation
-    const me = await authApi.register(account, password, confirmPassword)
-    if (current !== generation) throw new Error('登录状态已变化，请重新登录。')
-    identity.value = me
-    ready.value = true
-    return me
-  }
-
   async function logout(): Promise<void> {
     const current = ++generation
     const owner = identity.value?.userId
@@ -66,5 +53,5 @@ export const useAuthStore = defineStore('auth', () => {
     ready.value = true
   }
 
-  return { identity, ready, restore, login, register, logout, requireLoginError }
+  return { identity, ready, restore, login, logout, requireLoginError }
 })

@@ -8,7 +8,6 @@ import { useAuthStore } from '@/stores/auth'
 import { clearDrafts, loadDraft, saveDraft, type DraftScope } from '@/lib/draft-cache'
 import {
   errorMessage,
-  isTerminal,
   newRequestKey,
   POLL_INTERVAL_MS,
   seMessage,
@@ -16,7 +15,7 @@ import {
 } from '@/lib/poll'
 import { hasApiCode, ApiCode } from '@/lib/error-action'
 import CodeEditor from '@/components/CodeEditor.vue'
-import type { ProblemDetail, ProblemNavigation, RunResult, SubmissionDetail } from '@/types/api'
+import type { ProblemDetail, ProblemNavigation, SampleCase } from '@/types/api'
 
 const DEFAULT_SOURCE = `public class Main {
     public static void main(String[] args) {
@@ -24,6 +23,8 @@ const DEFAULT_SOURCE = `public class Main {
     }
 }
 `
+// 后端公开详情不返回 environmentId；提交 DTO 需要一个非空环境标识。
+const JAVA_ENVIRONMENT_ID = 'java21'
 
 const route = useRoute()
 const router = useRouter()
@@ -35,22 +36,46 @@ const source = ref(DEFAULT_SOURCE)
 const customInput = ref('')
 const running = ref(false)
 const submitting = ref(false)
-const result = ref<RunResult | SubmissionDetail | null>(null)
+const result = ref<{ id: string; status: string } | null>(null)
 const resultKind = ref<'run' | 'submit' | null>(null)
+const resultDetail = ref<unknown>(null)
 const notice = ref('')
 
 let pollTimer: number | undefined
 let pollGeneration = 0
 let saveTimer: number | undefined
+let waitingPolls = 0
+// 后端判题尚未接线，WAITING 不会推进；有限次查询后停止，避免无限轮询。
+const MAX_WAITING_POLLS = 3
 
 const owner = computed(() => auth.identity?.userId ?? 'guest')
 const draftScope = computed<DraftScope>(() => ({
   owner: owner.value,
   context: 'practice',
   problemId: String(route.params.id),
-  versionId: problem.value?.versionId ?? '',
+  // 后端用 versionNo（number）标识发布版本；草稿按版本隔离。
+  versionId: String(problem.value?.versionNo ?? ''),
   language: 'JAVA_21',
 }))
+
+/** Pair SAMPLE_INPUT / SAMPLE_OUTPUT by caseOrder for display and copying. */
+const pairedSamples = computed(() => {
+  const samples = problem.value?.samples ?? []
+  const inputs = new Map<number, SampleCase>()
+  const outputs = new Map<number, SampleCase>()
+  for (const sample of samples) {
+    if (sample.kind === 'SAMPLE_INPUT') inputs.set(sample.caseOrder, sample)
+    if (sample.kind === 'SAMPLE_OUTPUT') outputs.set(sample.caseOrder, sample)
+  }
+  // 样例可能只有一侧，取两侧 caseOrder 的并集。
+  return [...new Set([...inputs.keys(), ...outputs.keys()])]
+    .sort((a, b) => a - b)
+    .map((order) => ({
+      caseOrder: order,
+      input: inputs.get(order)?.content ?? '',
+      output: outputs.get(order)?.content ?? '',
+    }))
+})
 
 function stopPolling() {
   if (pollTimer !== undefined) window.clearTimeout(pollTimer)
@@ -70,7 +95,7 @@ async function hydrateDraft(detail: ProblemDetail) {
     owner: auth.identity?.userId ?? 'guest',
     context: 'practice',
     problemId: detail.id,
-    versionId: detail.versionId,
+    versionId: String(detail.versionNo),
     language: 'JAVA_21',
   }
   const own = loadDraft(accountScope)
@@ -94,7 +119,7 @@ async function hydrateDraft(detail: ProblemDetail) {
             scope.owner === 'guest' &&
             scope.context === 'practice' &&
             scope.problemId === detail.id &&
-            scope.versionId === detail.versionId &&
+            scope.versionId === String(detail.versionNo) &&
             scope.language === 'JAVA_21',
         )
         return
@@ -118,19 +143,12 @@ function requireLogin(): boolean {
   return false
 }
 
-function handleError(error: unknown): string {
-  if (hasApiCode(error, ApiCode.Unauthenticated)) {
-    redirectToLogin()
-    return '登录已失效，请重新登录后重试。'
-  }
-  return errorMessage(error)
-}
-
 async function loadProblem() {
   loading.value = true
   flushSave()
   stopPolling()
   result.value = null
+  resultDetail.value = null
   resultKind.value = null
   notice.value = ''
   try {
@@ -160,8 +178,12 @@ watch(source, (value) => {
   }, 1000)
 })
 
-function currentVerdict(data: RunResult | SubmissionDetail) {
-  return 'verdict' in data ? data.verdict : data.effectiveVerdict
+function currentVerdict(data: unknown) {
+  if (data && typeof data === 'object') {
+    const value = data as { verdict?: string | null; effectiveVerdict?: string | null }
+    return value.verdict ?? value.effectiveVerdict ?? null
+  }
+  return null
 }
 
 function schedulePoll(id: string, kind: 'run' | 'submit', generation: number) {
@@ -178,13 +200,19 @@ async function refresh(id: string, kind: 'run' | 'submit', generation: number) {
     const data =
       kind === 'run' ? await getRun(id, timeout.signal) : await getSubmission(id, timeout.signal)
     if (generation !== pollGeneration) return
-    result.value = data
+    resultDetail.value = data
+    result.value = { id, status: String(data.status) }
     const verdict = currentVerdict(data)
     if (verdict === 'SE') {
       notice.value = seMessage(id, null)
       return
     }
-    if (!isTerminal(data.status, verdict ?? null)) schedulePoll(id, kind, generation)
+    // 后端判题尚未接线：WAITING 是稳定态。有限次查询后停止并提示。
+    if (data.status === 'WAITING') {
+      waitingPolls++
+      if (waitingPolls < MAX_WAITING_POLLS) schedulePoll(id, kind, generation)
+      else notice.value = '提交已受理，仍为 WAITING；后端判题执行尚未接入，暂无真实评测结果。'
+    }
   } catch (error) {
     if (generation !== pollGeneration) return
     notice.value = errorMessage(error)
@@ -200,41 +228,29 @@ async function doRun() {
     notice.value = '代码不能为空。'
     return
   }
-  if (!problem.value.environmentId) {
-    notice.value = '题目暂未提供 Java 21 环境标识，无法运行。'
-    return
-  }
   running.value = true
   notice.value = ''
   result.value = null
+  resultDetail.value = null
   resultKind.value = 'run'
   try {
+    // 严格 4 字段 DTO：不含 readVersionId / environmentId / context。
     const receipt = await runSolution({
       problemId: problem.value.id,
-      readVersionId: problem.value.versionId,
-      environmentId: problem.value.environmentId,
-      source: source.value,
-      input: customInput.value,
+      sourceCode: source.value,
+      customInput: customInput.value,
       requestKey: newRequestKey(),
     })
     pollGeneration++
+    waitingPolls = 0
     const generation = pollGeneration
-    result.value = {
-      id: receipt.runId,
-      status: 'QUEUED',
-      verdict: null,
-      stdout: null,
-      stderr: null,
-      compileDiagnostics: null,
-      timeMs: null,
-      memoryKb: null,
-      stdoutTruncated: false,
-      stderrTruncated: false,
-      finishedAt: null,
-    }
-    await refresh(receipt.runId, 'run', generation)
+    result.value = { id: String(receipt.runId), status: 'WAITING' }
+    await refresh(String(receipt.runId), 'run', generation)
   } catch (error) {
-    notice.value = handleError(error)
+    notice.value = hasApiCode(error, ApiCode.Unauthenticated)
+      ? '登录已失效，请重新登录后重试。'
+      : errorMessage(error)
+    if (hasApiCode(error, ApiCode.Unauthenticated)) redirectToLogin()
   } finally {
     running.value = false
   }
@@ -247,28 +263,35 @@ async function doSubmit() {
     notice.value = '代码不能为空。'
     return
   }
-  if (!problem.value.environmentId) {
-    notice.value = '题目暂未提供 Java 21 环境标识，无法提交。'
-    return
-  }
   submitting.value = true
   notice.value = ''
   result.value = null
+  resultDetail.value = null
   resultKind.value = 'submit'
   try {
+    // 严格 7 字段 DTO：sourceCode + scenario，没有 context/userId。
+    // 注意：公开详情只暴露 versionNo（number），不暴露内部 versionId（long）。
+    // 后端 SubmissionService 当前不校验 readVersionId，这里暂以 versionNo 作为阅读版本标识；
+    // 若后端要求真实 versionId，需要它在 PublicProblem 中暴露该字段后再对齐。
     const receipt = await submitSolution({
       problemId: problem.value.id,
-      readVersionId: problem.value.versionId,
-      environmentId: problem.value.environmentId,
-      source: source.value,
+      readVersionId: String(problem.value.versionNo),
+      language: 'JAVA_21',
+      environmentId: JAVA_ENVIRONMENT_ID,
+      sourceCode: source.value,
       requestKey: newRequestKey(),
+      scenario: 'PRACTICE',
     })
     pollGeneration++
+    waitingPolls = 0
     const generation = pollGeneration
-    result.value = { id: receipt.submissionId } as SubmissionDetail
-    await refresh(receipt.submissionId, 'submit', generation)
+    result.value = { id: String(receipt.submissionId), status: 'WAITING' }
+    await refresh(String(receipt.submissionId), 'submit', generation)
   } catch (error) {
-    notice.value = handleError(error)
+    notice.value = hasApiCode(error, ApiCode.Unauthenticated)
+      ? '登录已失效，请重新登录后重试。'
+      : errorMessage(error)
+    if (hasApiCode(error, ApiCode.Unauthenticated)) redirectToLogin()
     if (hasApiCode(error, ApiCode.Conflict)) {
       notice.value = '题目版本已更新，请刷新题目后重新提交；当前代码草稿已保留。'
     }
@@ -304,9 +327,10 @@ onBeforeUnmount(() => {
       <div class="problem-header">
         <div>
           <h1>{{ problem.problemNo }}. {{ problem.title }}</h1>
+          <span class="meta">发布版本 {{ problem.versionNo }}</span>
         </div>
         <div class="nav-buttons">
-          <el-button :disabled="!navigation?.prev" @click="goProblem(navigation?.prev?.id)"
+          <el-button :disabled="!navigation?.previous" @click="goProblem(navigation?.previous?.id)"
             >上一题</el-button
           >
           <el-button :disabled="!navigation?.next" @click="goProblem(navigation?.next?.id)"
@@ -324,31 +348,29 @@ onBeforeUnmount(() => {
             <h4>输出说明</h4>
             <div class="statement-block">{{ problem.outputDescription }}</div>
             <h4>样例</h4>
-            <div v-for="(sample, index) in problem.samples ?? []" :key="index" class="sample-block">
+            <div v-for="sample in pairedSamples" :key="sample.caseOrder" class="sample-block">
               <div class="sample-col">
                 <span
                   >输入
                   <el-button size="small" link @click="copy(sample.input)">复制</el-button></span
                 >
-                <pre>{{ sample.input }}</pre>
+                <pre>{{ sample.input || '—' }}</pre>
               </div>
               <div class="sample-col">
                 <span
                   >输出
                   <el-button size="small" link @click="copy(sample.output)">复制</el-button></span
                 >
-                <pre>{{ sample.output }}</pre>
+                <pre>{{ sample.output || '—' }}</pre>
               </div>
             </div>
-            <p class="meta">版本：{{ problem.versionId }}　语言：{{ problem.language }}</p>
+            <p v-if="!pairedSamples.length" class="meta">本题暂无公开样例。</p>
             <p class="meta">
-              CPU 时限：{{ problem.timeLimitCpuMs ?? '—' }} ms　内存：{{
+              语言：{{ problem.language }}　CPU 时限：{{ problem.timeLimitCpuMs ?? '—' }} ms　内存：{{
                 problem.memoryLimitMiB ?? '—'
               }}
               MiB
             </p>
-            <p v-if="problem.compareRule" class="meta">比较规则：{{ problem.compareRule }}</p>
-            <p v-if="problem.entryPoint" class="meta">入口约定：{{ problem.entryPoint }}</p>
           </el-card>
         </el-col>
 
@@ -369,20 +391,12 @@ onBeforeUnmount(() => {
               class="guest-alert"
               title="游客可编辑并暂存草稿；运行与提交需要登录，登录后可选择导入本页游客草稿。"
             />
-            <el-alert
-              v-if="!problem.environmentId"
-              type="warning"
-              :closable="false"
-              show-icon
-              class="guest-alert"
-              title="题目暂未提供 Java 21 环境标识，运行与提交暂不可用。"
-            />
             <div class="editor-actions">
               <el-input
                 v-model="customInput"
                 type="textarea"
                 :rows="3"
-                placeholder="自定义输入（仅运行使用）"
+                placeholder="自定义输入（仅运行使用，最多 64 KiB）"
               />
               <div class="button-row">
                 <el-button :loading="running" @click="doRun">运行</el-button>
@@ -395,27 +409,29 @@ onBeforeUnmount(() => {
 
           <el-card v-if="result" header="结果" class="result-card">
             <p>编号：{{ result.id }}</p>
-            <p>状态：{{ result.status }}</p>
-            <p>判定：{{ currentVerdict(result) ?? '—' }}</p>
-            <template v-if="resultKind === 'run'">
-              <p>输出：</p>
-              <pre>{{ (result as RunResult).stdout ?? '—' }}</pre>
-              <p>诊断：</p>
-              <pre>{{ (result as RunResult).compileDiagnostics ?? '—' }}</pre>
-              <p>
-                时间：{{ (result as RunResult).timeMs ?? '—' }} ms　内存：{{
-                  (result as RunResult).memoryKb ?? '—'
-                }}
-                KB
-              </p>
+            <p>状态：{{ result.status === 'WAITING' ? '等待评测' : result.status }}</p>
+            <el-alert
+              v-if="result.status === 'WAITING'"
+              type="info"
+              :closable="false"
+              title="已受理，当前状态为 WAITING；后端判题执行尚未接入，暂无真实评测结果。页面会继续查询，不会把等待伪装成通过或失败。"
+            />
+            <template v-if="resultKind === 'run' && resultDetail">
+              <p>自定义输入输出：<pre>{{ String((resultDetail as { stdout?: string }).stdout ?? '—') }}</pre></p>
             </template>
-            <template v-else>
-              <p v-for="round in (result as SubmissionDetail).rounds ?? []" :key="round.roundNo">
-                第 {{ round.roundNo }} 轮：{{ round.status }} / {{ round.verdict ?? '—' }}
-              </p>
-            </template>
-            <el-button link type="primary" @click="router.push(`/submissions/${result.id}`)"
+            <el-button
+              v-if="resultKind === 'submit'"
+              link
+              type="primary"
+              @click="router.push(`/submissions/${result.id}`)"
               >查看详情</el-button
+            >
+            <el-button
+              v-else
+              link
+              type="primary"
+              @click="router.push(`/runs/${result.id}`)"
+              >查看运行详情</el-button
             >
           </el-card>
         </el-col>

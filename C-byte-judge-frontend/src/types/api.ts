@@ -1,6 +1,7 @@
 // C 端与 /api/v1 的响应/请求类型。
-// 字段以 docs/04 §12.2 与 docs/backend/auth-api.md 已冻结的接口为准；用户侧题目/提交接口
-// 由后端并行实现，未冻结字段在这里集中声明，页面只依赖本文件的类型。
+// 字段以 backend legion/charlie 的实际控制器与记录为准
+// （docs/backend/c-side-user-loop-api.md、SelfProfileController、PublicProblemService、
+//  SubmissionService、SubmissionRepository、RunRepository）。页面只依赖本文件的类型。
 
 export interface ApiEnvelope<T> {
   code: number
@@ -21,18 +22,21 @@ export interface AuthIdentity {
   role: 'admin' | 'user'
 }
 
-export type UserProfile = AuthIdentity & {
+/** GET/POST /users/me/profile — only these two fields exist. */
+export interface UserProfile {
   nickname: string | null
   bio: string | null
-  phone: string | null
 }
 
 export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD'
-// 个人练习状态：无受理记录为未尝试；存在有效 AC 为已通过；其余有记录为已尝试。
-export type PracticeStatus = 'NOT_TRIED' | 'TRIED' | 'PASSED'
 export type Verdict = 'AC' | 'WA' | 'CE' | 'TLE' | 'MLE' | 'RE' | 'OLE' | 'SE'
-export type SubmissionStatus = 'QUEUED' | 'RUNNING' | 'FINISHED' | 'FAILED'
+/** Submission / RUN lifecycle currently only has WAITING until judge execution is wired. */
+export type SubmissionStatus = 'WAITING' | 'RUNNING' | 'FINISHED' | 'FAILED'
 export type Language = 'JAVA_21'
+
+/** Java long IDs in submission/run/statistics records are serialized as JSON numbers;
+ *  accept both numbers and decimal strings and normalize at call sites. */
+export type NumericId = string | number
 
 export interface Page<T> {
   items: T[]
@@ -41,118 +45,104 @@ export interface Page<T> {
   pageSize: number
 }
 
+/** PublicProblemService.Summary */
 export interface ProblemSummary {
   id: string
   problemNo: number
+  versionNo: number
   title: string
   difficulty: Difficulty | null
   tags: string[] | null
-  // 游客不返回该字段；个人状态由服务端按当前用户汇总。
-  practiceStatus?: PracticeStatus | null
 }
 
+/** PublicProblemService.Sample — kind is SAMPLE_INPUT or SAMPLE_OUTPUT. */
 export interface SampleCase {
-  caseOrder: number | null
-  input: string
-  output: string
+  kind: 'SAMPLE_INPUT' | 'SAMPLE_OUTPUT'
+  caseOrder: number
+  content: string
 }
 
+/** PublicProblemService.PublicProblem — no environmentId/compareRule/entryPoint in public view. */
 export interface ProblemDetail extends ProblemSummary {
-  // 阅读版本标识（雪花 long 按十进制字符串传输），提交/运行时作为 readVersionId 回传。
-  versionId: string
   statement: string
   inputDescription: string
   outputDescription: string
-  samples: SampleCase[] | null
   timeLimitCpuMs: number | null
   timeLimitWallMs: number | null
   memoryLimitMiB: number | null
-  environmentId: string | null
   language: Language
-  compareRule: string | null
-  entryPoint: string | null
+  samples: SampleCase[] | null
 }
 
-export interface ProblemNavItem {
-  id: string
-  problemNo: number
-  title: string
-}
-
+/** PublicProblemService.Navigation uses previous/next (not prev/next). */
 export interface ProblemNavigation {
-  prev: ProblemNavItem | null
-  next: ProblemNavItem | null
+  previous: ProblemSummary | null
+  next: ProblemSummary | null
 }
 
 export interface SubmissionAccepted {
-  submissionId: string
+  submissionId: NumericId
 }
 
 export interface RunAccepted {
-  runId: string
+  runId: NumericId
 }
 
+/** SubmissionRepository.SubmissionRecord (public projection). */
 export interface SubmissionSummary {
-  id: string
-  problemId: string
-  problemNo: number
-  problemTitle: string
+  id: NumericId
+  problemId: NumericId
+  readVersionId: NumericId
+  environmentId: string
   language: Language
-  context: 'PRACTICE'
-  acceptedAt: string | null
-  // 生命周期取自当前活动轮次；没有活动轮次时为 FINISHED。
+  sourceCode: string
+  scenario: string
   status: SubmissionStatus
   effectiveVerdict: Verdict | null
-  latestRoundStatus: string | null
+  createdAt: string
 }
 
+/** SubmissionRepository.RoundRecord. */
 export interface SubmissionRound {
-  roundId: string | number | null
+  id: NumericId
+  submissionId: NumericId
   roundNo: number
   status: string
   verdict: Verdict | null
-  startedAt: string | null
-  finishedAt: string | null
-  timeUsedMs: number | null
-  memoryUsedKiB: number | null
-  compileMessage: string | null
-  cases: { caseNo: number; verdict: Verdict | null }[]
+  diagnostics: string | null
 }
 
 export interface SubmissionDetail extends SubmissionSummary {
-  source: string
-  versionId: string | null
-  environmentId: string | null
   rounds: SubmissionRound[]
 }
 
+/** RunRepository.RunRecord. */
 export interface RunResult {
-  id: string
+  id: NumericId
+  problemId: NumericId
+  sourceCode: string
+  customInput: string
   status: string
   verdict: Verdict | null
   stdout: string | null
   stderr: string | null
-  compileDiagnostics: string | null
-  timeMs: number | null
-  memoryKb: number | null
   stdoutTruncated: boolean
   stderrTruncated: boolean
-  finishedAt: string | null
+  createdAt: string
 }
 
+/** SubmissionService.Statistics — counts and problem IDs only, no titles/timestamps. */
 export interface Statistics {
-  submissionCount: number
-  acceptedCount: number
-  solvedProblemCount: number
-  solvedProblems: { problemNo: number; title: string }[]
-  updatedAt: string | null
+  submissions: number
+  accepted: number
+  passedProblems: number
+  passedProblemIds: NumericId[]
 }
 
 export interface ProblemQuery {
   keyword?: string
   difficulty?: Difficulty | ''
-  tag?: string
-  status?: PracticeStatus | ''
+  tags?: string
   pageNum: number
   pageSize: number
 }
@@ -160,7 +150,6 @@ export interface ProblemQuery {
 export interface SubmissionQuery {
   problemId?: string
   verdict?: Verdict | ''
-  status?: SubmissionStatus | ''
   pageNum: number
   pageSize: number
 }

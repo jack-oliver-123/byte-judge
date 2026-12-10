@@ -1,9 +1,10 @@
 import { ApiError } from '@/api/http'
 
-// 只使用已冻结的错误码（docs/backend/auth-api.md 与 docs/04 §12.1）。
-// 后端并行实现中的用户侧接口如新增业务码，由协调会话确认后再加入，不在这里猜测。
+// 错误码取自 byte-judge-commons/common-core/.../ApiError.java（包含 40003
+// CURRENT_PASSWORD_MISMATCH）。后端如新增业务码，按该枚举同步，不猜测。
 export const ApiCode = {
   BadRequest: 40000,
+  CurrentPasswordMismatch: 40003,
   Unauthenticated: 40100,
   BadCredentials: 40101,
   Forbidden: 40300,
@@ -25,6 +26,10 @@ export function hasApiCode<C extends ApiCode>(
 
 const actions = {
   [ApiCode.BadRequest]: { kind: 'bad-request', message: '请求内容不符合要求，请检查后重试。' },
+  [ApiCode.CurrentPasswordMismatch]: {
+    kind: 'current-password-mismatch',
+    message: '当前密码不正确，请核对后重试。',
+  },
   [ApiCode.Unauthenticated]: { kind: 'login-required', message: '登录已失效，请重新登录。' },
   [ApiCode.BadCredentials]: { kind: 'bad-credentials', message: '账号或密码错误。' },
   [ApiCode.Forbidden]: { kind: 'forbidden', message: '当前账号无权执行该操作。' },

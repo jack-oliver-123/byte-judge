@@ -14,13 +14,11 @@ const total = ref(0)
 const query = reactive<SubmissionQuery>({
   problemId: '',
   verdict: '',
-  status: '',
   pageNum: 1,
   pageSize: 10,
 })
 
 const verdicts: Verdict[] = ['AC', 'WA', 'CE', 'TLE', 'MLE', 'RE', 'OLE', 'SE']
-const statuses: SubmissionStatus[] = ['QUEUED', 'RUNNING', 'FINISHED', 'FAILED']
 
 async function load() {
   loading.value = true
@@ -58,18 +56,13 @@ onMounted(load)
           v-model="query.problemId"
           placeholder="题目 ID"
           clearable
-          style="width: 150px"
+          style="width: 160px"
           @keyup.enter="search"
         />
       </el-form-item>
       <el-form-item label="有效结果">
-        <el-select v-model="query.verdict" clearable placeholder="全部" style="width: 130px">
+        <el-select v-model="query.verdict" clearable placeholder="全部" style="width: 140px">
           <el-option v-for="v in verdicts" :key="v" :label="verdictLabels[v]" :value="v" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="生命周期">
-        <el-select v-model="query.status" clearable placeholder="全部" style="width: 130px">
-          <el-option v-for="s in statuses" :key="s" :label="submissionStatusLabels[s]" :value="s" />
         </el-select>
       </el-form-item>
       <el-form-item>
@@ -85,29 +78,22 @@ onMounted(load)
       @row-click="openSubmission"
     >
       <el-table-column prop="id" label="提交编号" min-width="170" />
-      <el-table-column label="题目" min-width="180">
-        <template #default="{ row }">{{ row.problemNo }}. {{ row.problemTitle }}</template>
-      </el-table-column>
-      <el-table-column prop="language" label="语言" width="100" />
-      <el-table-column label="状态" width="110">
+      <el-table-column prop="problemId" label="题目 ID" min-width="120" />
+      <el-table-column label="状态" width="120">
         <template #default="{ row }">
           {{ submissionStatusLabels[row.status as SubmissionStatus] ?? row.status }}
         </template>
       </el-table-column>
       <el-table-column label="有效结果" width="120">
         <template #default="{ row }">
-          <el-tag
-            v-if="row.effectiveVerdict"
-            :type="verdictType(row.effectiveVerdict)"
-            size="small"
-          >
-            {{ row.effectiveVerdict }}
+          <el-tag v-if="row.effectiveVerdict" :type="verdictType(row.effectiveVerdict)" size="small">
+            {{ verdictLabels[row.effectiveVerdict as Verdict] }}
           </el-tag>
           <template v-else>—</template>
         </template>
       </el-table-column>
       <el-table-column label="受理时间" min-width="170">
-        <template #default="{ row }">{{ formatTime(row.acceptedAt) }}</template>
+        <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
       </el-table-column>
       <template #empty>
         <el-empty description="暂无提交记录" />

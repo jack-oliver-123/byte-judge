@@ -8,10 +8,9 @@ import { errorAction } from '@/lib/error-action'
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
-const mode = ref<'login' | 'register'>('login')
 const busy = ref(false)
 const serverError = ref('')
-const form = reactive({ account: '', password: '', confirm: '' })
+const form = reactive({ account: '', password: '' })
 
 onMounted(async () => {
   if (!auth.ready) await auth.restore()
@@ -23,9 +22,6 @@ function validate(): string | null {
   if (!/^[A-Za-z0-9_]{4,32}$/.test(account)) return '账号为 4–32 位字母、数字或下划线。'
   const passwordLength = [...form.password].length
   if (passwordLength < 8 || passwordLength > 64) return '密码为 8–64 个字符。'
-  if (mode.value === 'register' && form.password !== form.confirm) {
-    return '两次输入的密码不一致。'
-  }
   return null
 }
 
@@ -38,15 +34,13 @@ async function submit() {
   serverError.value = ''
   busy.value = true
   try {
-    if (mode.value === 'login') {
-      await auth.login(form.account.trim(), form.password)
-    } else {
-      await auth.register(form.account.trim(), form.password, form.confirm)
-    }
-    ElMessage.success(mode.value === 'login' ? '登录成功' : '注册成功')
+    await auth.login(form.account.trim(), form.password)
+    ElMessage.success('登录成功')
     const redirect = route.query.redirect
     await router.replace(
-      typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/problems',
+      typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
+        ? redirect
+        : '/problems',
     )
   } catch (error) {
     serverError.value = errorAction(error).message
@@ -59,11 +53,12 @@ async function submit() {
 <template>
   <div class="auth-page">
     <el-card class="auth-card">
-      <template #header><h2>Byte Judge</h2></template>
-      <el-tabs v-model="mode">
-        <el-tab-pane label="登录" name="login" />
-        <el-tab-pane label="注册" name="register" />
-      </el-tabs>
+      <template #header>
+        <div>
+          <h2>Byte Judge 登录</h2>
+          <p class="subtitle">后端未开放公开注册，请联系管理员创建账户。</p>
+        </div>
+      </template>
       <el-form label-width="80px" @submit.prevent="submit">
         <el-form-item label="账号">
           <el-input
@@ -76,19 +71,16 @@ async function submit() {
           <el-input
             v-model="form.password"
             type="password"
-            :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
+            autocomplete="current-password"
             show-password
           />
-        </el-form-item>
-        <el-form-item v-if="mode === 'register'" label="确认密码">
-          <el-input v-model="form.confirm" type="password" autocomplete="new-password" show-password />
         </el-form-item>
         <el-alert v-if="serverError" type="error" :closable="false" show-icon class="error-alert">
           {{ serverError }}
         </el-alert>
         <el-form-item>
           <el-button type="primary" native-type="submit" :loading="busy" class="submit-btn">
-            {{ mode === 'login' ? '登录' : '注册' }}
+            登录
           </el-button>
         </el-form-item>
       </el-form>
@@ -109,6 +101,11 @@ async function submit() {
 .auth-card h2 {
   margin: 0;
   font-size: 20px;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 .error-alert {
   margin-bottom: 16px;

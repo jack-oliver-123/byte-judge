@@ -1,6 +1,5 @@
 import type {
   Difficulty,
-  PracticeStatus,
   SubmissionStatus,
   Verdict,
 } from '@/types/api'
@@ -37,14 +36,8 @@ export const difficultyLabels: Record<Difficulty, string> = {
   HARD: '困难',
 }
 
-export const practiceStatusLabels: Record<PracticeStatus, string> = {
-  NOT_TRIED: '未尝试',
-  TRIED: '已尝试',
-  PASSED: '已通过',
-}
-
 export const submissionStatusLabels: Record<SubmissionStatus, string> = {
-  QUEUED: '排队中',
+  WAITING: '等待评测',
   RUNNING: '评测中',
   FINISHED: '已结束',
   FAILED: '失败',

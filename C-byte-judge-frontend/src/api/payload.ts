@@ -2,7 +2,6 @@ import type {
   AuthIdentity,
   Difficulty,
   Page,
-  PracticeStatus,
   ProblemDetail,
   ProblemNavigation,
   ProblemQuery,
@@ -10,6 +9,7 @@ import type {
   RunResult,
   SampleCase,
   Statistics,
+  SubmissionAccepted,
   SubmissionDetail,
   SubmissionQuery,
   SubmissionRound,
@@ -48,16 +48,11 @@ export function isNull(value: unknown): value is null {
 }
 
 const difficulties: string[] = ['EASY', 'MEDIUM', 'HARD']
-const practiceStatuses: string[] = ['NOT_TRIED', 'TRIED', 'PASSED']
 const verdicts: string[] = ['AC', 'WA', 'CE', 'TLE', 'MLE', 'RE', 'OLE', 'SE']
-const submissionStatuses: string[] = ['QUEUED', 'RUNNING', 'FINISHED', 'FAILED']
+const submissionStatuses: string[] = ['WAITING', 'RUNNING', 'FINISHED', 'FAILED']
 
 function isDifficulty(value: unknown): value is Difficulty {
   return typeof value === 'string' && difficulties.includes(value)
-}
-
-function isPracticeStatus(value: unknown): value is PracticeStatus {
-  return typeof value === 'string' && practiceStatuses.includes(value)
 }
 
 function isVerdict(value: unknown): value is Verdict | null {
@@ -68,8 +63,14 @@ function isSubmissionStatus(value: unknown): value is SubmissionStatus {
   return isString(value) && submissionStatuses.includes(value)
 }
 
+/** Public problem/identity ids are decimal strings (String.valueOf in backend). */
 function isId(value: unknown): value is string {
-  return isString(value) && value.length > 0
+  return isString(value) && /^\d+$/.test(value)
+}
+
+/** Java long ids in submission/run/statistics records arrive as JSON numbers. */
+function isNumericId(value: unknown): value is string | number {
+  return isId(value) || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
 }
 
 export function isAuthIdentity(value: unknown): value is AuthIdentity {
@@ -81,13 +82,14 @@ export function isAuthIdentity(value: unknown): value is AuthIdentity {
   )
 }
 
+/** GET /users/me/profile returns exactly {nickname,bio}; both fields must be present. */
 export function isUserProfile(value: unknown): value is UserProfile {
-  if (!isRecord(value)) return false
   return (
-    isAuthIdentity(value) &&
+    isRecord(value) &&
+    Object.hasOwn(value, 'nickname') &&
+    Object.hasOwn(value, 'bio') &&
     isNullableString(value.nickname) &&
-    isNullableString(value.bio) &&
-    isNullableString(value.phone)
+    isNullableString(value.bio)
   )
 }
 
@@ -102,17 +104,17 @@ function isPage<T>(value: unknown, check: (item: unknown) => item is T): value i
   )
 }
 
+/** PublicProblemService.Summary: id, problemNo, versionNo, title, difficulty, tags. */
 function isProblemSummary(value: unknown): value is ProblemSummary {
   return (
     isRecord(value) &&
     isId(value.id) &&
     isNumber(value.problemNo) &&
+    isNumber(value.versionNo) &&
     isString(value.title) &&
     (value.difficulty === null || isDifficulty(value.difficulty)) &&
-    (value.tags === undefined || value.tags === null || (isArray(value.tags) && value.tags.every(isString))) &&
-    (value.practiceStatus === undefined ||
-      value.practiceStatus === null ||
-      isPracticeStatus(value.practiceStatus))
+    (value.tags === null || value.tags === undefined ||
+      (isArray(value.tags) && value.tags.every(isString)))
   )
 }
 
@@ -120,54 +122,56 @@ export function isProblemPage(value: unknown): value is Page<ProblemSummary> {
   return isPage(value, isProblemSummary)
 }
 
+/** PublicProblemService.Sample: kind SAMPLE_INPUT/SAMPLE_OUTPUT, caseOrder, content. */
 function isSample(value: unknown): value is SampleCase {
-  return isRecord(value) && isString(value.input) && isString(value.output)
+  return (
+    isRecord(value) &&
+    (value.kind === 'SAMPLE_INPUT' || value.kind === 'SAMPLE_OUTPUT') &&
+    isNumber(value.caseOrder) &&
+    isString(value.content)
+  )
 }
 
 export function isProblemDetail(value: unknown): value is ProblemDetail {
   return (
     isProblemSummary(value) &&
     isRecord(value) &&
-    isString(value.versionId) &&
     isString(value.statement) &&
     isString(value.inputDescription) &&
     isString(value.outputDescription) &&
-    (value.samples === undefined || value.samples === null || (isArray(value.samples) && value.samples.every(isSample))) &&
     isNullableNumber(value.timeLimitCpuMs) &&
     isNullableNumber(value.timeLimitWallMs) &&
     isNullableNumber(value.memoryLimitMiB) &&
-    isNullableString(value.environmentId) &&
     value.language === 'JAVA_21' &&
-    isNullableString(value.compareRule) &&
-    isNullableString(value.entryPoint)
+    (value.samples === null || value.samples === undefined ||
+      (isArray(value.samples) && value.samples.every(isSample)))
   )
 }
 
-function isNavItem(value: unknown): boolean {
-  return isRecord(value) && isId(value.id) && isNumber(value.problemNo) && isString(value.title)
-}
-
+/** PublicProblemService.Navigation uses previous/next. */
 export function isProblemNavigation(value: unknown): value is ProblemNavigation {
   if (!isRecord(value)) return false
+  if (!Object.hasOwn(value, 'previous') || !Object.hasOwn(value, 'next')) return false
   return (
-    (value.prev === null || value.prev === undefined || isNavItem(value.prev)) &&
-    (value.next === null || value.next === undefined || isNavItem(value.next))
+    (value.previous === null || isProblemSummary(value.previous)) &&
+    (value.next === null || isProblemSummary(value.next))
   )
 }
 
+/** SubmissionRepository.SubmissionRecord public projection. */
 function isSubmissionSummary(value: unknown): value is SubmissionSummary {
   return (
     isRecord(value) &&
-    isId(value.id) &&
-    isId(value.problemId) &&
-    isNumber(value.problemNo) &&
-    isString(value.problemTitle) &&
-    isString(value.language) &&
-    isString(value.context) &&
-    isNullableString(value.acceptedAt) &&
+    isNumericId(value.id) &&
+    isNumericId(value.problemId) &&
+    isNumericId(value.readVersionId) &&
+    isString(value.environmentId) &&
+    value.language === 'JAVA_21' &&
+    isString(value.sourceCode) &&
+    isString(value.scenario) &&
     isSubmissionStatus(value.status) &&
     isVerdict(value.effectiveVerdict) &&
-    isNullableString(value.latestRoundStatus)
+    isString(value.createdAt)
   )
 }
 
@@ -175,81 +179,73 @@ export function isSubmissionPage(value: unknown): value is Page<SubmissionSummar
   return isPage(value, isSubmissionSummary)
 }
 
+/** SubmissionRepository.RoundRecord: id, submissionId, roundNo, status, verdict, diagnostics. */
 function isRound(value: unknown): value is SubmissionRound {
   return (
     isRecord(value) &&
-    (value.roundId === null || value.roundId === undefined || isId(value.roundId) || isNumber(value.roundId)) &&
+    isNumericId(value.id) &&
+    isNumericId(value.submissionId) &&
     isNumber(value.roundNo) &&
     isString(value.status) &&
     isVerdict(value.verdict) &&
-    isNullableString(value.startedAt) &&
-    isNullableString(value.finishedAt) &&
-    isNullableNumber(value.timeUsedMs) &&
-    isNullableNumber(value.memoryUsedKiB) &&
-    isNullableString(value.compileMessage) &&
-    (value.cases === undefined ||
-      (isArray(value.cases) &&
-        value.cases.every((item) => isRecord(item) && isNumber(item.caseNo) && isVerdict(item.verdict))))
+    isNullableString(value.diagnostics)
   )
 }
 
 export function isRoundList(value: unknown): value is SubmissionRound[] {
-  if (isArray(value)) return value.every(isRound)
-  // 兼容 {items:[...]} / {rounds:[...]} 两种包装。
-  if (isRecord(value)) {
-    const wrapped = value.items ?? value.rounds
-    if (isArray(wrapped)) return wrapped.every(isRound)
-  }
-  return false
+  return isArray(value) && value.every(isRound)
 }
 
 export function isSubmissionDetail(value: unknown): value is SubmissionDetail {
-  if (!isSubmissionSummary(value) || !isRecord(value)) return false
   return (
-    isString(value.source) &&
-    isNullableString(value.versionId) &&
-    isNullableString(value.environmentId) &&
-    (value.rounds === undefined || (isArray(value.rounds) && value.rounds.every(isRound)))
+    isSubmissionSummary(value) &&
+    isRecord(value) &&
+    isArray(value.rounds) &&
+    value.rounds.every(isRound)
   )
 }
 
+/** GET /submissions/{id} omits rounds; /rounds is a separate endpoint. */
+export function isSubmissionRecord(value: unknown): value is SubmissionSummary {
+  return isSubmissionSummary(value)
+}
+
+/** RunRepository.RunRecord. */
 export function isRunResult(value: unknown): value is RunResult {
   return (
     isRecord(value) &&
-    isId(value.id) &&
+    isNumericId(value.id) &&
+    isNumericId(value.problemId) &&
+    isString(value.sourceCode) &&
+    isString(value.customInput) &&
     isString(value.status) &&
     isVerdict(value.verdict) &&
     isNullableString(value.stdout) &&
     isNullableString(value.stderr) &&
-    isNullableString(value.compileDiagnostics) &&
-    isNullableNumber(value.timeMs) &&
-    isNullableNumber(value.memoryKb) &&
-    (value.stdoutTruncated === undefined || typeof value.stdoutTruncated === 'boolean') &&
-    (value.stderrTruncated === undefined || typeof value.stderrTruncated === 'boolean') &&
-    isNullableString(value.finishedAt)
+    typeof value.stdoutTruncated === 'boolean' &&
+    typeof value.stderrTruncated === 'boolean' &&
+    isString(value.createdAt)
   )
 }
 
+/** SubmissionService.Statistics: submissions, accepted, passedProblems, passedProblemIds. */
 export function isStatistics(value: unknown): value is Statistics {
   return (
     isRecord(value) &&
-    isNumber(value.submissionCount) &&
-    isNumber(value.acceptedCount) &&
-    isNumber(value.solvedProblemCount) &&
-    isArray(value.solvedProblems) &&
-    value.solvedProblems.every(
-      (item) => isRecord(item) && isNumber(item.problemNo) && isString(item.title),
-    ) &&
-    isNullableString(value.updatedAt)
+    isNumber(value.submissions) &&
+    isNumber(value.accepted) &&
+    isNumber(value.passedProblems) &&
+    isArray(value.passedProblemIds) &&
+    value.passedProblemIds.every(isNumericId)
   )
 }
 
-export function isSubmissionAccepted(value: unknown): value is { submissionId: string } {
-  return isRecord(value) && isId(value.submissionId)
+export function isSubmissionAccepted(value: unknown): value is SubmissionAccepted {
+  return isRecord(value) && isNumericId(value.submissionId)
 }
 
 export function isRunAccepted(value: unknown): value is { runId: string } {
-  return isRecord(value) && isId(value.runId)
+  return isRecord(value) && isNumericId(value.runId)
 }
 
 export function queryString(query: ProblemQuery | SubmissionQuery): string {

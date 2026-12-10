@@ -5,7 +5,7 @@ import { ApiCode, errorAction, hasApiCode } from '@/lib/error-action'
 
 describe('polling terminal detection (FR-08)', () => {
   it('continues on active states and stops on terminal states or verdicts', () => {
-    expect(isTerminal('QUEUED', null)).toBe(false)
+    expect(isTerminal('WAITING', null)).toBe(false)
     expect(isTerminal('RUNNING', null)).toBe(false)
     expect(isTerminal('FINISHED', null)).toBe(true)
     expect(isTerminal('FAILED', null)).toBe(true)
@@ -34,6 +34,9 @@ describe('error mapping', () => {
     )
     expect(errorAction(new ApiError(403, ApiCode.AccountDisabled, 'r', '禁用')).kind).toBe(
       'account-disabled',
+    )
+    expect(errorAction(new ApiError(400, ApiCode.CurrentPasswordMismatch, 'r', '错')).message).toBe(
+      '当前密码不正确，请核对后重试。',
     )
   })
 

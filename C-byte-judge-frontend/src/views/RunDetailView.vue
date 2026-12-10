@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { getRun } from '@/api/submissions'
-import { isTerminal, POLL_INTERVAL_MS, errorMessage, seMessage, withTimeout } from '@/lib/poll'
-import { formatDuration, formatMemory, formatTime, verdictLabels } from '@/lib/format'
-import type { RunResult } from '@/types/api'
+import { errorAction, hasApiCode, ApiCode } from '@/lib/error-action'
+import { POLL_INTERVAL_MS } from '@/lib/poll'
+import { formatTime, verdictLabels, verdictType } from '@/lib/format'
+import type { RunResult, Verdict } from '@/types/api'
 
 const route = useRoute()
 const result = ref<RunResult | null>(null)
@@ -12,29 +13,36 @@ const notice = ref('')
 const loading = ref(true)
 let timer: number | undefined
 let generation = 0
+let waitingPolls = 0
+const MAX_WAITING_POLLS = 3 // 后端尚未接入 RUN 执行，WAITING 不会推进。
 
 function stop() {
   if (timer !== undefined) window.clearTimeout(timer)
   timer = undefined
 }
 
+function schedule(current: number) {
+  stop()
+  timer = window.setTimeout(() => void refresh(current), POLL_INTERVAL_MS)
+}
+
 async function refresh(current: number) {
-  const timeout = withTimeout(undefined, 8000)
   try {
-    const data = await getRun(String(route.params.id), timeout.signal)
+    const data = await getRun(String(route.params.id))
     if (current !== generation) return
     result.value = data
-    if (data.verdict === 'SE') {
-      notice.value = seMessage(data.id, null)
-      return
-    }
-    if (!isTerminal(data.status, data.verdict ?? null)) {
-      timer = window.setTimeout(() => void refresh(current), POLL_INTERVAL_MS)
+    // RUN 不比较答案，不会产生 AC；后端判题尚未接线，WAITING 有限次查询后停止。
+    if (data.status === 'WAITING') {
+      waitingPolls++
+      if (waitingPolls < MAX_WAITING_POLLS) schedule(current)
+      else notice.value = 'RUN 已受理，仍为 WAITING；后端尚未接入真实判题执行，暂无运行结果。'
     }
   } catch (error) {
-    if (current === generation) notice.value = errorMessage(error)
+    if (current !== generation) return
+    notice.value = hasApiCode(error, ApiCode.Unauthenticated)
+      ? '登录已失效，请重新登录后查看运行结果。'
+      : errorAction(error).message
   } finally {
-    timeout.cancel()
     if (current === generation) loading.value = false
   }
 }
@@ -43,51 +51,48 @@ onMounted(() => {
   generation++
   void refresh(generation)
 })
-onBeforeUnmount(stop)
+onBeforeUnmount(() => {
+  generation++
+  stop()
+})
 </script>
 
 <template>
   <div v-loading="loading">
     <h1>运行结果</h1>
     <el-alert v-if="notice" :title="notice" type="warning" show-icon class="block" />
+    <el-alert
+      v-if="result?.status === 'WAITING'"
+      type="info"
+      :closable="false"
+      class="block"
+      title="RUN 已受理，当前为 WAITING；后端尚未接入真实判题执行，暂无运行结果。RUN 使用自定义输入，不产生 AC 判定。"
+    />
     <el-descriptions v-if="result" :column="1" border>
       <el-descriptions-item label="运行编号">{{ result.id }}</el-descriptions-item>
+      <el-descriptions-item label="题目 ID">{{ result.problemId }}</el-descriptions-item>
       <el-descriptions-item label="状态">{{ result.status }}</el-descriptions-item>
       <el-descriptions-item label="判定">
-        {{
-          result.verdict
-            ? `${verdictLabels[result.verdict]}（${result.verdict}）`
-            : '运行完成（不比较答案）'
-        }}
+        <el-tag v-if="result.verdict" :type="verdictType(result.verdict)">
+          {{ verdictLabels[result.verdict as Verdict] }}
+        </el-tag>
+        <template v-else>—（RUN 不比较答案）</template>
       </el-descriptions-item>
-      <el-descriptions-item label="标准输出{{ result.stdoutTruncated ? '（已截断）' : '' }}">
+      <el-descriptions-item :label="`标准输出${result.stdoutTruncated ? '（已截断）' : ''}`">
         <pre>{{ result.stdout ?? '—' }}</pre>
       </el-descriptions-item>
-      <el-descriptions-item label="标准错误{{ result.stderrTruncated ? '（已截断）' : '' }}">
+      <el-descriptions-item :label="`标准错误${result.stderrTruncated ? '（已截断）' : ''}`">
         <pre>{{ result.stderr ?? '—' }}</pre>
       </el-descriptions-item>
-      <el-descriptions-item label="编译诊断">
-        <pre>{{ result.compileDiagnostics ?? '—' }}</pre>
-      </el-descriptions-item>
-      <el-descriptions-item label="时间">{{ formatDuration(result.timeMs) }}</el-descriptions-item>
-      <el-descriptions-item label="内存">{{ formatMemory(result.memoryKb) }}</el-descriptions-item>
-      <el-descriptions-item label="结束时间">{{
-        formatTime(result.finishedAt)
-      }}</el-descriptions-item>
+      <el-descriptions-item label="自定义输入"><pre>{{ result.customInput || '—' }}</pre></el-descriptions-item>
+      <el-descriptions-item label="受理时间">{{ formatTime(result.createdAt) }}</el-descriptions-item>
     </el-descriptions>
-    <p v-if="result && !isTerminal(result.status, result.verdict)" class="hint">
-      运行进行中：页面每 {{ POLL_INTERVAL_MS / 1000 }} 秒读取一次结果，终态后停止。
-    </p>
   </div>
 </template>
 
 <style scoped>
 .block {
   margin-bottom: 16px;
-}
-.hint {
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
 }
 pre {
   margin: 0;
