@@ -10,6 +10,7 @@ import com.jack.bytejudge.user.adminuser.domain.UserNotFoundException;
 import com.jack.bytejudge.user.auth.domain.AlreadyAuthenticatedException;
 import com.jack.bytejudge.user.auth.domain.LoginRateLimitedException;
 import com.jack.bytejudge.user.auth.domain.NotAuthenticatedException;
+import com.jack.bytejudge.user.auth.domain.PasswordMismatchException;
 import com.jack.bytejudge.user.auth.domain.PermissionDeniedException;
 import com.jack.bytejudge.user.auth.domain.SessionRejectedException;
 import com.jack.bytejudge.user.auth.interfaces.http.InvalidRequestException;
@@ -95,6 +96,12 @@ public class WebErrorAdvice extends CommonErrorAdvice {
     @ExceptionHandler(InvalidUserManagementRequestException.class)
     ResponseEntity<ApiResponse<Void>> invalidManagementInput(HttpServletRequest request) {
         return respond(ApiError.INVALID_REQUEST, request);
+    }
+
+    /** A wrong old password leaves the account, epoch and audit trail untouched. */
+    @ExceptionHandler(PasswordMismatchException.class)
+    ResponseEntity<ApiResponse<Void>> passwordMismatch(HttpServletRequest request) {
+        return respond(ApiError.CURRENT_PASSWORD_MISMATCH, request);
     }
 
     /** Missing and administrator-owned targets are deliberately indistinguishable. */

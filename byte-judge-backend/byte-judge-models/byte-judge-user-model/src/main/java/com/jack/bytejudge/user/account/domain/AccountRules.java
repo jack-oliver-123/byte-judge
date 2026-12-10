@@ -18,6 +18,14 @@ public final class AccountRules {
         return normalized;
     }
 
+    /** Validates one password on its own, for a change-password request. */
+    public static void validatePasswordForChange(char[] password) {
+        if (password == null) {
+            throw new AccountInputException("Password is required.");
+        }
+        validatePasswordCodePoints(password);
+    }
+
     public static String validateLogin(String account, char[] password) {
         String normalized = validateAccount(account);
         if (password == null) {
