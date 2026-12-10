@@ -1,3 +1,14 @@
+byte-judge:
+  web:
+    # The submission service is only reachable through the gateway; a client-supplied
+    # correlation id is never trusted. Fixed locally to keep this slice independent of a
+    # dedicated Nacos Data ID (added with the deployment wiring follow-up).
+    ingress: false
+  config:
+    contract: auth-infra-v1
+  submission:
+    worker-id: ${BYTE_JUDGE_SUBMISSION_WORKER_ID}
+    datacenter-id: ${BYTE_JUDGE_SUBMISSION_DATACENTER_ID}
 spring:
   application:
     name: byte-judge-submission-model

@@ -1,0 +1,51 @@
+# C 端用户侧接口（用户服务 / 题目服务 / 提交服务）
+
+本文件记录本轮新增的 C 端闭环接口。所有路由相对 `/api/v1`；错误码沿用
+[`ApiError`](../../byte-judge-backend/byte-judge-commons/common-core/src/main/java/com/jack/bytejudge/common/core/response/ApiError.java)。
+
+## 用户本人资料（用户服务）
+
+| 方法 | 路由 | 说明 |
+| --- | --- | --- |
+| GET | `/users/me/profile` | 返回 `nickname`、`bio`；不含角色、状态、手机号、认证版本 |
+| POST | `/users/me/profile` | 严格 JSON，仅接受 `nickname`、`bio`；昵称 1～30 码点，简介 ≤500 码点 |
+| POST | `/users/me/password` | 严格 JSON，仅接受 `oldPassword`、`newPassword`、`confirmation` |
+
+旧密码不匹配返回 `40003`（`CURRENT_PASSWORD_MISMATCH`），不修改任何数据；两次新密码不一致或非
+8～64 码点返回 `40000`。成功改密在一条 CAS 语句内更新摘要并递增 `auth_epoch`，所有旧会话在下次
+受保护请求被拒绝；当前会话同时失效。丢失的 CAS 返回 `40900`。三条路由都在 `ProtectedPaths`
+内，经网关与用户服务双重身份复核，POST 需要 CSRF。
+
+## 公开题库（题目服务）
+
+| 方法 | 路由 | 说明 |
+| --- | --- | --- |
+| GET | `/problems` | `keyword`、`difficulty`、`tags`、`pageNum`（默认 1）、`pageSize`（10/20/50，默认 20） |
+| GET | `/problems/{id}` | 详情；`id` 仅接受数字，公开不可访问一律 `40400` |
+| GET | `/problems/{id}/navigation` | 同一已发布集合内按题号的上/下一题，边界为 `null` |
+
+列表与详情只读发布时冻结的 `problem_version_snapshot`，不读取当前草稿。详情只返回
+`SAMPLE_INPUT`/`SAMPLE_OUTPUT` 样例，隐藏数据、校验程序、摘要与存储路径都不进入响应；
+旧版本（无快照）与已下架题目返回统一的 `40400`。关键词按空白分词、词间 AND、字段间 OR，
+检索范围为题号、标题、题面、输入输出说明。
+
+## 提交、运行与统计（提交服务）
+
+| 方法 | 路由 | 说明 |
+| --- | --- | --- |
+| POST | `/submissions` | 严格 JSON；身份只来自会话，`userId` 字段被拒绝 |
+| GET | `/submissions` | 本人历史；`problemId`、`verdict`、`pageNum`、`pageSize` |
+| GET | `/submissions/{id}` | 本人详情；他人/不存在同为 `40400` |
+| GET | `/submissions/{id}/rounds` | 本人轮次，先做归属校验 |
+| GET | `/me/statistics` | 本人受理数、有效 AC 数、去重通过题数与列表 |
+| POST | `/runs` | 独立 RUN；自定义输入 ≤64 KiB，不含期望输出 |
+| GET | `/runs/{id}` | 本人 RUN 结果；24 小时过期后为 `40400` |
+
+`requestKey` 与精确载荷绑定：同 key 同载荷返回原编号，同 key 异载荷返回 `40910`。
+RUN 与正式提交使用各自的记录与 id，统计只计入有效 AC 的正式提交。
+
+**未完成的部署边界**：提交服务目前用共享会话在自身安全链上鉴权并强制归属，但网关的
+`ProtectedPaths` 尚未覆盖 `/submissions/**` 与 `/runs/**`，因此没有经过用户服务的实时
+身份复核（禁用/改密后的旧会话在下一请求由提交服务自身拒绝，但不会触发网关核验）。
+RUN 还没有连接判题服务的真实执行：当前只持久化受理与终态字段，独立 RUN 内部契约与
+`.env`/Nacos Data ID/雪花编号等部署接线属于后续工作。不要把这一层表述为已验收的端到端判题。

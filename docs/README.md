@@ -32,6 +32,7 @@ C 端目录沿用已有名称 `fontend-C`。跨端共享的功能规格保存在
 
 - [管理员受控初始化](backend/admin-initialization.md)
 - [登录、当前身份、退出与管理员权限接口](backend/auth-api.md)
+- [C 端用户侧接口（资料、公开题库、提交与运行）](backend/c-side-user-loop-api.md)
 - [题目草稿管理接口](backend/problem-draft-api.md)
 - [题目校验程序接口](backend/validation-program-api.md)
 - [判题执行接口（发布校验临时链路）](backend/judge-execution-api.md)
