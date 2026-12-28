@@ -41,6 +41,8 @@ C 端目录沿用已有名称 `fontend-C`。跨端共享的功能规格保存在
 
 ## 功能规格索引
 
+- [规格 001：管理员认证后端](specs/001-admin-auth-backend.md)
+- [规格 002：题目草稿管理（题库首切片）](specs/002-problem-draft-management.md)
 - [规格 003：B 端题目草稿编辑与并发保存](specs/003-admin-problem-draft-edit.md)
 - [规格 004：测试数据发布校验（状态模型与失效规则）](specs/004-publish-validation.md)
 - [规格 005：B 端普通用户管理](specs/005-admin-user-management.md)
