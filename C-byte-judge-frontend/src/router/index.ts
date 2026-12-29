@@ -11,6 +11,12 @@ const router = createRouter({
       meta: { public: true },
     },
     {
+      path: '/register',
+      name: 'register',
+      component: () => import('@/views/RegisterView.vue'),
+      meta: { public: true },
+    },
+    {
       path: '/',
       component: () => import('@/layouts/MainLayout.vue'),
       children: [
@@ -65,7 +71,8 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
   if (!auth.ready) await auth.restore()
-  if (to.name === 'login' && auth.identity && !to.query.relogin) return { name: 'problems' }
+  if ((to.name === 'login' || to.name === 'register') && auth.identity && !to.query.relogin)
+    return { name: 'problems' }
   if (to.meta.public) return true
   if (to.meta.requiresAuth && !auth.identity) {
     return { name: 'login', query: { redirect: to.fullPath } }

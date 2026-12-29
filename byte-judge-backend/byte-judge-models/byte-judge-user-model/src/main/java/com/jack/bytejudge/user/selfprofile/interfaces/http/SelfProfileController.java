@@ -37,7 +37,7 @@ public class SelfProfileController {
                                         @RequestBody byte[] rawBody, HttpServletRequest request) {
         UpdateProfileRequest body = UpdateProfileRequest.parse(rawBody);
         return ApiResponse.success(SelfProfileView.of(profiles.update(userId(identity),
-                        body.nickname(), body.bio(), RequestLogFilter.requestId(request))),
+                        body.nickname(), body.bio(), body.phone(), RequestLogFilter.requestId(request))),
                 RequestLogFilter.requestId(request));
     }
 

@@ -7,8 +7,8 @@
 
 | 方法 | 路由 | 说明 |
 | --- | --- | --- |
-| GET | `/users/me/profile` | 返回 `nickname`、`bio`；不含角色、状态、手机号、认证版本 |
-| POST | `/users/me/profile` | 严格 JSON，仅接受 `nickname`、`bio`；昵称 1～30 码点，简介 ≤500 码点 |
+| GET | `/users/me/profile` | 返回 `nickname`、`bio`、`phone`；不含角色、状态、认证版本 |
+| POST | `/users/me/profile` | 严格 JSON，仅接受 `nickname`、`bio`、`phone`；昵称 1～30 码点，简介 ≤500 码点 |
 | POST | `/users/me/password` | 严格 JSON，仅接受 `oldPassword`、`newPassword`、`confirmation` |
 
 旧密码不匹配返回 `40003`（`CURRENT_PASSWORD_MISMATCH`），不修改任何数据；两次新密码不一致或非

@@ -937,6 +937,24 @@ final class AuthenticationFlowSupport implements AutoCloseable {
                 token.headerName(), token.token(), loginBody(credentials, extraJson)));
     }
 
+    HttpResponse<String> registerRaw(Browser browser, CsrfToken token, String body) throws Exception {
+        var builder = HttpRequest.newBuilder(gatewayUri(probe("/api/v1/auth/register")))
+                .timeout(Duration.ofSeconds(15))
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .header("Content-Type", "application/json")
+                .header(token.headerName(), token.token());
+        return browser.perform(builder);
+    }
+
+    String registerBody(String account, String password, String confirmation) throws Exception {
+        return JSON.writeValueAsString(Map.of("account", account, "password", password,
+                "confirmation", confirmation));
+    }
+
+    String registerRateLimitNamespace() {
+        return "byte-judge:auth:register";
+    }
+
     String loginBody(Credentials credentials) throws Exception {
         return loginBody(credentials, "");
     }
@@ -1242,7 +1260,7 @@ final class AuthenticationFlowSupport implements AutoCloseable {
         }
     }
 
-    private Connection connect() throws Exception {
+    Connection connect() throws Exception {
         return java.sql.DriverManager.getConnection(
                 database.getJdbcUrl(), database.getUsername(), database.getPassword());
     }

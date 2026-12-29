@@ -2,6 +2,7 @@ package com.jack.bytejudge.user.auth.domain.model;
 
 /** Authentication and permission events persisted by the owning user service. */
 public enum AuthEvent {
+    REGISTER,
     LOGIN,
     LOGOUT,
     IDENTITY_CHECK,

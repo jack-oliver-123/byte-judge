@@ -11,7 +11,7 @@ public interface SelfProfileMapper {
 
     @Select("""
             SELECT id, account, role, status, auth_epoch AS authEpoch, password_hash AS passwordHash,
-                   nickname, bio
+                   nickname, bio, phone
             FROM user_account WHERE id = #{userId}
             """)
     SelfProfileRow find(@Param("userId") long userId);
@@ -26,13 +26,15 @@ public interface SelfProfileMapper {
                        @Param("passwordHash") String passwordHash);
 
     @Update("""
-            UPDATE user_account SET nickname = #{nickname}, bio = #{bio}
+            UPDATE user_account SET nickname = #{nickname}, bio = #{bio},
+                   phone = #{phone}, phone_digits = #{phoneDigits}
             WHERE id = #{userId} AND role = 'user' AND status = 'normal'
             """)
     int updateProfile(@Param("userId") long userId, @Param("nickname") String nickname,
-                      @Param("bio") String bio);
+                      @Param("bio") String bio, @Param("phone") String phone,
+                      @Param("phoneDigits") String phoneDigits);
 
     record SelfProfileRow(long id, String account, String role, String status, long authEpoch,
-                          String passwordHash, String nickname, String bio) {
+                          String passwordHash, String nickname, String bio, String phone) {
     }
 }

@@ -888,6 +888,181 @@ class AuthenticationFlowTest {
                         || key.contains("203.0.113."));
     }
 
+    @Test
+    void signedInUserReadsUpdatesAndClearsOwnPhoneThroughTheGateway() throws Exception {
+        String phone = "+8613800138000";
+        var user = system.uniqueFixtureUser("prof", "user", "normal");
+        var browser = system.newBrowserAt("127.41.1.1");
+        assertThat(system.login(browser, system.csrf(browser), user).response.statusCode()).isEqualTo(200);
+        var token = system.csrf(browser);
+
+        var initial = system.get(browser, "/api/v1/users/me/profile");
+        assertThat(initial.statusCode()).as(initial.body()).isEqualTo(200);
+        assertThat(JSON.readTree(initial.body()).path("data").path("phone").isNull()).isTrue();
+
+        var updated = system.post(browser, "/api/v1/users/me/profile", "application/json",
+                token.headerName(), token.token(), JSON.writeValueAsString(Map.of(
+                        "nickname", "选手甲", "bio", "简介", "phone", "  " + phone + "  ")));
+        assertThat(updated.statusCode()).as(updated.body()).isEqualTo(200);
+        assertThat(JSON.readTree(updated.body()).path("data").path("phone").asText()).isEqualTo(phone);
+        try (var connection = system.connect();
+             var statement = connection.prepareStatement(
+                     "SELECT phone, phone_digits FROM user_account WHERE account = ?")) {
+            statement.setString(1, user.account());
+            try (var rows = statement.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(1)).isEqualTo(phone);
+                assertThat(rows.getString(2)).isEqualTo(phone.substring(1));
+            }
+        }
+
+        var cleared = system.post(browser, "/api/v1/users/me/profile", "application/json",
+                token.headerName(), token.token(), "{\"nickname\":\"选手甲\",\"bio\":null,\"phone\":null}");
+        assertThat(cleared.statusCode()).as(cleared.body()).isEqualTo(200);
+        assertThat(JSON.readTree(cleared.body()).path("data").path("phone").isNull()).isTrue();
+        try (var connection = system.connect();
+             var statement = connection.prepareStatement(
+                     "SELECT phone, phone_digits FROM user_account WHERE account = ?")) {
+            statement.setString(1, user.account());
+            try (var rows = statement.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(1)).isNull();
+                assertThat(rows.getString(2)).isNull();
+            }
+        }
+    }
+
+    @Test
+    void publicRegistrationCreatesOnlyAnOrdinaryUserAndSignsInWithTheNormalizedAccount() throws Exception {
+        String account = "Reg" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String password = "Reg-pass-2026!";
+        var browser = system.newBrowserAt("127.40.1.1");
+        var token = system.csrf(browser);
+        String csrfSessionId = sessionCookieValue(browser);
+
+        var registered = system.registerRaw(browser, token,
+                system.registerBody("  " + account.toUpperCase(Locale.ROOT) + "  ", password, password));
+        assertThat(registered.statusCode()).as(registered.body()).isEqualTo(200);
+        var body = JSON.readTree(registered.body());
+        assertThat(body.path("code").asInt(-1)).isEqualTo(0);
+        assertThat(body.path("data").isNull()).isTrue();
+        assertThat(browser.cookie("BJSESSION")).as("registration must not change the session id")
+                .isEqualTo(csrfSessionId);
+        assertBasicContract(registered, "/api/v1/auth/register");
+
+        try (var connection = system.connect();
+             var statement = connection.prepareStatement(
+                     "SELECT role, status, auth_epoch, password_hash FROM user_account WHERE account = ?")) {
+            statement.setString(1, account.toLowerCase(Locale.ROOT));
+            try (var rows = statement.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(1)).isEqualTo("user");
+                assertThat(rows.getString(2)).isEqualTo("normal");
+                assertThat(rows.getLong(3)).isZero();
+                assertThat(rows.getString(4)).startsWith("{argon2}");
+            }
+        }
+        assertThat(system.auditCount("REGISTER", "SUCCESS", account.toLowerCase(Locale.ROOT))).isEqualTo(1);
+        assertThat(system.auditDump()).doesNotContain(password);
+
+        var logins = system.login(browser, token,
+                new AuthenticationFlowSupport.FixtureUser(account.toUpperCase(Locale.ROOT), password,
+                        "user", "normal"));
+        assertThat(logins.response().statusCode()).as(logins.response().body()).isEqualTo(200);
+        assertSessionCookie(logins.response(), browser);
+    }
+
+    @Test
+    void registrationRejectsPrivilegeFieldsAndMalformedCredentialsWithoutCreatingAccounts() throws Exception {
+        String account = "Bad" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var browser = system.newBrowserAt("127.40.2.1");
+        var token = system.csrf(browser);
+
+        var privileged = system.registerRaw(browser, token,
+                "{\"account\":\"" + account + "\",\"password\":\"Reg-pass-2026!\","
+                        + "\"confirmation\":\"Reg-pass-2026!\",\"role\":\"admin\"}");
+        assertThat(privileged.statusCode()).as(privileged.body()).isEqualTo(400);
+        assertThat(JSON.readTree(privileged.body()).path("code").asInt(-1)).isEqualTo(40000);
+
+        var mismatch = system.registerRaw(browser, token,
+                system.registerBody(account, "Reg-pass-2026!", "Reg-pass-2027!"));
+        assertThat(mismatch.statusCode()).as(mismatch.body()).isEqualTo(400);
+        assertThat(JSON.readTree(mismatch.body()).path("code").asInt(-1)).isEqualTo(40000);
+
+        var shortAccount = system.registerRaw(browser, token,
+                system.registerBody("abc", "Reg-pass-2026!", "Reg-pass-2026!"));
+        assertThat(shortAccount.statusCode()).as(shortAccount.body()).isEqualTo(400);
+        assertThat(JSON.readTree(shortAccount.body()).path("code").asInt(-1)).isEqualTo(40000);
+
+        try (var connection = system.connect();
+             var statement = connection.prepareStatement(
+                     "SELECT COUNT(*) FROM user_account WHERE account = ?")) {
+            statement.setString(1, account.toLowerCase(Locale.ROOT));
+            try (var rows = statement.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getLong(1)).isZero();
+            }
+        }
+    }
+
+    @Test
+    void registrationConflictsAreNormalizedAndCountedIndependentlyOfLoginLimits() throws Exception {
+        String source = "127.40.3.1";
+        var browser = system.newBrowserAt(source);
+        var token = system.csrf(browser);
+        String account = "Dup" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String password = "Reg-pass-2026!";
+
+        var first = system.registerRaw(browser, token, system.registerBody(account, password, password));
+        assertThat(first.statusCode()).as(first.body()).isEqualTo(200);
+
+        for (int index = 0; index < 10; index++) {
+            var conflict = system.registerRaw(browser, token,
+                    system.registerBody(" " + account.toUpperCase(Locale.ROOT) + " ", password, password));
+            assertThat(conflict.statusCode()).as(conflict.body()).isEqualTo(409);
+            assertThat(JSON.readTree(conflict.body()).path("code").asInt(-1)).isEqualTo(40901);
+        }
+
+        var blocked = system.registerRaw(browser, token,
+                system.registerBody(account, password, password));
+        assertRegisterRateLimited(blocked);
+        assertThat(system.redisKeys(system.registerRateLimitNamespace() + ":*"))
+                .anyMatch(key -> key.endsWith(":account:" + account.toLowerCase(Locale.ROOT) + ":blocked"));
+        assertThat(system.auditCount("REGISTER", "REJECTED", account.toLowerCase(Locale.ROOT))).isEqualTo(10);
+
+        assertCredentialRejection(system.loginRaw(browser, token, unknownAccount("still"), Map.of()));
+        assertThat(system.redisKeys(system.loginRateLimitNamespace() + ":*"))
+                .doesNotContain(system.registerRateLimitNamespace() + ":account:" + account + ":blocked");
+    }
+
+    @Test
+    void registrationDoesNotConsumeBudgetOnMalformedRequestsAndRegistrationRateLimitHasItsOwnRetryAfter()
+            throws Exception {
+        String source = "127.40.4.1";
+        var browser = system.newBrowserAt(source);
+        var token = system.csrf(browser);
+        for (int index = 0; index < 12; index++) {
+            var malformed = system.registerRaw(browser, token,
+                    system.registerBody("bad" + index, "abc", "abc"));
+            assertThat(malformed.statusCode()).as(malformed.body()).isEqualTo(400);
+        }
+        String account = "Good" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var valid = system.registerRaw(browser, token,
+                system.registerBody(account, "Reg-pass-2026!", "Reg-pass-2026!"));
+        assertThat(valid.statusCode()).as(valid.body()).isEqualTo(200);
+    }
+
+    private void assertRegisterRateLimited(HttpResponse<String> response) {
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(429);
+        var body = JSON.readTree(response.body());
+        assertThat(body.path("code").asInt(-1)).isEqualTo(42901);
+        assertThat(body.path("data").size()).as("429 data exposes only the retry delay").isEqualTo(1);
+        long header = Long.parseLong(response.headers().firstValue("Retry-After").orElseThrow());
+        long data = body.path("data").path("retryAfterSeconds").asLong();
+        assertThat(header).as("Retry-After and data.retryAfterSeconds must agree").isEqualTo(data);
+        assertThat(data).isPositive();
+    }
+
     private AuthenticationFlowSupport.FixtureUser unknownAccount(String prefix) {
         return new AuthenticationFlowSupport.FixtureUser(
                 prefix + UUID.randomUUID().toString().replace("-", "").substring(0, 8),

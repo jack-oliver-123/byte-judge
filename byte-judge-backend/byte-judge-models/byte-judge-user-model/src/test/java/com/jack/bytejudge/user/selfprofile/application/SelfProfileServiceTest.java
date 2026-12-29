@@ -70,11 +70,14 @@ class SelfProfileServiceTest {
         var service = new SelfProfileService(repo, (raw, hash) -> false,
                 password -> "new-hash", audit);
 
-        var profile = service.update(7L, " 新昵称 ", "简介", "req");
+        var profile = service.update(7L, " 新昵称 ", "简介", " 13800138000 ", "req");
 
         assertThat(profile.nickname()).isEqualTo("新昵称");
         assertThat(profile.bio()).isEqualTo("简介");
+        assertThat(profile.phone()).isEqualTo("13800138000");
         assertThat(repo.nickname).isEqualTo("新昵称");
+        assertThat(repo.phone).isEqualTo("13800138000");
+        assertThat(repo.phoneDigits).isEqualTo("13800138000");
         assertThat(repo.authEpoch).isEqualTo(3L);
         assertThat(audit.entries).hasSize(1);
         assertThat(audit.entries.getFirst().event().name()).isEqualTo("PROFILE_UPDATE");
@@ -86,11 +89,13 @@ class SelfProfileServiceTest {
         String passwordHash = "old-hash";
         String nickname = "old";
         String bio;
+        String phone;
+        String phoneDigits;
 
         @Override
         public Optional<ProfileRow> find(long userId) {
             return Optional.of(new ProfileRow(userId, "member", "user", "normal", expectedEpoch,
-                    passwordHash, nickname, bio));
+                    passwordHash, nickname, bio, phone));
         }
 
         @Override
@@ -104,9 +109,11 @@ class SelfProfileServiceTest {
         }
 
         @Override
-        public boolean updateProfile(long userId, String value, String text) {
+        public boolean updateProfile(long userId, String value, String text, String number, String digits) {
             nickname = value;
             bio = text;
+            phone = number;
+            phoneDigits = digits;
             return true;
         }
     }

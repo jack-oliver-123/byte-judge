@@ -96,14 +96,16 @@ export function isAuthIdentity(value: unknown): value is AuthIdentity {
   )
 }
 
-/** GET /users/me/profile returns exactly {nickname,bio}; both fields must be present. */
+/** GET /users/me/profile returns exactly {nickname,bio,phone}; all fields must be present. */
 export function isUserProfile(value: unknown): value is UserProfile {
   return (
     isRecord(value) &&
     Object.hasOwn(value, 'nickname') &&
     Object.hasOwn(value, 'bio') &&
+    Object.hasOwn(value, 'phone') &&
     isNullableString(value.nickname) &&
-    isNullableString(value.bio)
+    isNullableString(value.bio) &&
+    isNullableString(value.phone)
   )
 }
 

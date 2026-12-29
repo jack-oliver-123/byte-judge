@@ -22,10 +22,11 @@ export interface AuthIdentity {
   role: 'admin' | 'user'
 }
 
-/** GET/POST /users/me/profile — only these two fields exist. */
+/** GET/POST /users/me/profile — only these three fields exist. */
 export interface UserProfile {
   nickname: string | null
   bio: string | null
+  phone: string | null
 }
 
 export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD'

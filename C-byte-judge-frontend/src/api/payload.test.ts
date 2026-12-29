@@ -21,9 +21,10 @@ const summary = {
 }
 
 describe('payload guards — backend source of truth', () => {
-  it('accepts GET /users/me/profile {nickname,bio} and rejects old identity/phone shape', () => {
-    expect(isUserProfile({ nickname: null, bio: null })).toBe(true)
-    expect(isUserProfile({ nickname: '我', bio: '简介' })).toBe(true)
+  it('accepts GET /users/me/profile {nickname,bio,phone} and rejects missing or identity fields', () => {
+    expect(isUserProfile({ nickname: null, bio: null, phone: null })).toBe(true)
+    expect(isUserProfile({ nickname: '我', bio: '简介', phone: '+8613800138000' })).toBe(true)
+    expect(isUserProfile({ nickname: null, bio: null })).toBe(false) // missing phone
     expect(isUserProfile({ nickname: null })).toBe(false) // missing bio
     expect(isUserProfile({ bio: null })).toBe(false) // missing nickname
     expect(isUserProfile({ account: 'user', role: 'user' })).toBe(false)

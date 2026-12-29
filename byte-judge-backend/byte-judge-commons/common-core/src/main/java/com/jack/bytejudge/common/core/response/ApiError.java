@@ -13,9 +13,11 @@ public enum ApiError {
     NOT_FOUND(40400, 404, "Resource not found"),
     METHOD_NOT_ALLOWED(40500, 405, "Method not allowed"),
     ALREADY_AUTHENTICATED(40900, 409, "Log out before signing in again"),
+    ACCOUNT_CONFLICT(40901, 409, "Account already exists"),
     VERSION_CONFLICT(40910, 409, "The resource was modified concurrently"),
     PAYLOAD_TOO_LARGE(41300, 413, "Payload exceeds the size limit"),
     LOGIN_RATE_LIMITED(42900, 429, "Too many login attempts"),
+    REGISTER_RATE_LIMITED(42901, 429, "Too many registration attempts"),
     UNSUPPORTED_MEDIA_TYPE(41500, 415, "Unsupported media type"),
     INTERNAL_ERROR(50000, 500, "Internal server error"),
     SYSTEM_UNAVAILABLE(50300, 503, "Service temporarily unavailable");

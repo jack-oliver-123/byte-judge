@@ -56,7 +56,7 @@ async function submit() {
       <template #header>
         <div>
           <h2>Byte Judge 登录</h2>
-          <p class="subtitle">后端未开放公开注册，请联系管理员创建账户。</p>
+          <p class="subtitle">使用账户密码登录，或注册新的普通用户账户。</p>
         </div>
       </template>
       <el-form label-width="80px" @submit.prevent="submit">
@@ -83,6 +83,9 @@ async function submit() {
             登录
           </el-button>
         </el-form-item>
+        <div class="register-link">
+          还没有账户？<router-link to="/register">注册普通用户</router-link>
+        </div>
       </el-form>
     </el-card>
   </div>
@@ -112,5 +115,15 @@ async function submit() {
 }
 .submit-btn {
   width: 100%;
+}
+.register-link {
+  text-align: center;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+.register-link a {
+  color: var(--el-color-primary);
+  text-decoration: none;
+  margin-left: 4px;
 }
 </style>

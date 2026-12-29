@@ -149,6 +149,7 @@ public class WebSecurityConfiguration {
 
     @Bean
     Authenticator authenticator(AccountLookup accounts, PasswordMatcher passwords, AuthAudit audit,
+                                @org.springframework.beans.factory.annotation.Qualifier("loginAttemptLimiter")
                                 LoginAttemptLimiter loginAttempts) {
         return new Authenticator(accounts, passwords, audit, loginAttempts);
     }

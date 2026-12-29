@@ -6,7 +6,15 @@ import java.util.Locale;
 public final class AccountRules {
     private AccountRules() { }
 
+    public static String validateRegistration(String account, char[] password, char[] confirmation) {
+        return validateAccountAndConfirmation(account, password, confirmation);
+    }
+
     public static String validateAdministrator(String account, char[] password, char[] confirmation) {
+        return validateAccountAndConfirmation(account, password, confirmation);
+    }
+
+    private static String validateAccountAndConfirmation(String account, char[] password, char[] confirmation) {
         String normalized = validateAccount(account);
         if (password == null || confirmation == null) {
             throw new AccountInputException("Password and confirmation are required.");
@@ -35,7 +43,7 @@ public final class AccountRules {
         return normalized;
     }
 
-    private static String validateAccount(String account) {
+    public static String validateAccount(String account) {
         if (account == null || !account.strip().matches("[A-Za-z0-9_]{4,32}")) {
             throw new AccountInputException("Account must contain 4-32 ASCII letters, digits or underscores.");
         }

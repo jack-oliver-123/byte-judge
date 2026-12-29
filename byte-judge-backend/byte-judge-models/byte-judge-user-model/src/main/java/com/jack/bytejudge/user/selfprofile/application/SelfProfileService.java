@@ -3,6 +3,7 @@ package com.jack.bytejudge.user.selfprofile.application;
 import com.jack.bytejudge.user.account.application.port.PasswordHasher;
 import com.jack.bytejudge.user.account.domain.AccountInputException;
 import com.jack.bytejudge.user.account.domain.SelfProfileRules;
+import com.jack.bytejudge.user.adminuser.domain.PhoneRules;
 import com.jack.bytejudge.user.auth.application.port.AuthAudit;
 import com.jack.bytejudge.user.auth.application.port.PasswordMatcher;
 import com.jack.bytejudge.user.auth.domain.ConcurrentSelfServiceException;
@@ -37,20 +38,21 @@ public class SelfProfileService {
     @Transactional(readOnly = true)
     public SelfProfile profile(long userId) {
         ProfileRow row = require(userId);
-        return new SelfProfile(row.nickname(), row.bio());
+        return new SelfProfile(row.nickname(), row.bio(), row.phone());
     }
 
     @Transactional
-    public SelfProfile update(long userId, String rawNickname, String rawBio, String requestId) {
+    public SelfProfile update(long userId, String rawNickname, String rawBio, String rawPhone, String requestId) {
         ProfileRow row = require(userId);
         String nickname = SelfProfileRules.nickname(rawNickname);
         String bio = SelfProfileRules.bio(rawBio);
-        if (!profiles.updateProfile(userId, nickname, bio)) {
+        String phone = PhoneRules.normalize(rawPhone);
+        if (!profiles.updateProfile(userId, nickname, bio, phone, PhoneRules.digits(phone))) {
             throw new ConcurrentSelfServiceException();
         }
         audit.record(new AuthAuditEntry(AuthEvent.PROFILE_UPDATE, AuthOutcome.SUCCESS,
                 userId, row.account(), null, requestId));
-        return new SelfProfile(nickname, bio);
+        return new SelfProfile(nickname, bio, phone);
     }
 
     @Transactional
