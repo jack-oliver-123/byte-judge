@@ -89,10 +89,10 @@ class ContestServiceTest {
                 Instant.parse("2026-12-01T09:00:00Z")));
         repo.clock = Instant.parse("2026-12-01T09:30:00Z");
 
-        var recommended = service.listContests(null, null, null, null, "RECOMMENDED", 1, 20);
+        var recommended = service.listContests(null, null, null, null, null, "RECOMMENDED", 1, 20);
         assertThat(recommended.items()).extracting("contestId").containsExactly(Long.toString(upcoming));
 
-        var historyPage = service.listContests(null, null, null, "ENDED", "HISTORY", 1, 20);
+        var historyPage = service.listContests(null, null, null, null, "ENDED", "HISTORY", 1, 20);
         assertThat(historyPage.items()).extracting("contestId").containsExactly(Long.toString(history));
         assertThat(historyPage.items().getFirst().actionLabel()).isEqualTo("竞赛练习");
     }

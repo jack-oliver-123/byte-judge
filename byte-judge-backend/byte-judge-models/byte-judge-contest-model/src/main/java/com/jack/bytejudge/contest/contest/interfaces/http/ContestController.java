@@ -51,8 +51,8 @@ public final class ContestController {
                              @RequestParam(defaultValue = "1") int pageNum,
                              @RequestParam(defaultValue = "20") int pageSize,
                              HttpServletRequest request) {
-        return ApiResponse.success(contests.listContests(keyword, instant(from), instant(to), status,
-                category, pageNum, pageSize), RequestLogFilter.requestId(request));
+        return ApiResponse.success(contests.listContests(userId(identity), keyword, instant(from), instant(to),
+                status, category, pageNum, pageSize), RequestLogFilter.requestId(request));
     }
 
     @GetMapping("/contests/{id:\\d+}")

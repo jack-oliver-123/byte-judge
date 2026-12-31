@@ -166,8 +166,8 @@ public class ContestService {
         return registration;
     }
 
-    public Page<ContestSummary> listContests(String keyword, Instant from, Instant to, String status,
-                                             String category, int pageNum, int pageSize) {
+    public Page<ContestSummary> listContests(Long userId, String keyword, Instant from, Instant to,
+                                             String status, String category, int pageNum, int pageSize) {
         if (pageNum < 1 || (pageSize != 10 && pageSize != 20 && pageSize != 50)) {
             throw new ContestRejectedException(Reason.INVALID_SUBMISSION, "分页参数不合法。");
         }
@@ -178,6 +178,12 @@ public class ContestService {
             throw new ContestRejectedException(Reason.INVALID_SUBMISSION, "开始时间区间必须 from < to。");
         }
         Instant now = repository.now();
+        Set<Long> registeredContests = new HashSet<>();
+        if (userId != null) {
+            for (RegistrationRow registration : repository.findRegistrationsOfUser(userId)) {
+                registeredContests.add(registration.contestId());
+            }
+        }
         List<ContestSummary> matched = new ArrayList<>();
         for (ContestRow contest : repository.findPublishedContests()) {
             TimeStatus timeStatus = ContestRules.timeStatus(now, contest.startAt(), contest.endAt());
@@ -201,7 +207,7 @@ public class ContestService {
             if (to != null && !contest.startAt().isBefore(to)) {
                 continue;
             }
-            matched.add(summary(contest, now, false, Set.of()));
+            matched.add(summary(contest, now, registeredContests.contains(contest.id()), Set.of()));
         }
         Comparator<ContestSummary> comparator = "RECOMMENDED".equals(category)
                 ? Comparator.comparing(ContestSummary::startAt)

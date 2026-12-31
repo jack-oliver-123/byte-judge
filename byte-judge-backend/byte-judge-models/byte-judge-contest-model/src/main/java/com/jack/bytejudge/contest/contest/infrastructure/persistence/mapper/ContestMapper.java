@@ -162,10 +162,10 @@ public interface ContestMapper {
 
     @Insert("""
             INSERT INTO contest_submission_projection (id, contestId, submissionId, userId,
-                problemId, position, acceptedAt, status, effectiveVerdict, verifiedVersionId,
+                problemId, position, acceptedAt, scenario, status, effectiveVerdict, verifiedVersionId,
                 resultRevision, updatedAt)
             VALUES (#{r.id}, #{r.contestId}, #{r.submissionId}, #{r.userId}, #{r.problemId},
-                #{r.position}, #{r.acceptedAt}, #{r.status}, #{r.effectiveVerdict},
+                #{r.position}, #{r.acceptedAt}, 'CONTEST', #{r.status}, #{r.effectiveVerdict},
                 #{r.verifiedVersionId}, #{r.resultRevision}, #{r.updatedAt})
             ON DUPLICATE KEY UPDATE status = VALUES(status),
                 effectiveVerdict = VALUES(effectiveVerdict),
