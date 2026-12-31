@@ -115,7 +115,7 @@ public class ContestPlayService {
             throw new ContestRejectedException(Reason.VERSION_CONFLICT, "执行环境与赛事冻结环境不匹配。");
         }
         return submissions.acceptContestSubmission(new SubmissionServiceClient.ContestSubmissionCommand(
-                contestId, userId, problemId, versionId, language, environmentId, sourceCode,
+                contestId, userId, problemId, versionId, position, language, environmentId, sourceCode,
                 requestKey, contestRun ? "CONTEST" : "POST_CONTEST", contest.startAt(), contest.endAt()))
                 .submissionId();
     }

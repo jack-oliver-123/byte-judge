@@ -16,7 +16,7 @@ public interface SubmissionServiceClient {
     boolean rejudge(long contestId, long submissionId, String verdict);
 
     record ContestSubmissionCommand(long contestId, long userId, long problemId, long versionId,
-                                    String language, String environmentId, String sourceCode,
+                                    int position, String language, String environmentId, String sourceCode,
                                     String requestKey, String scenario, Instant startAt, Instant endAt) { }
 
     record AcceptResult(long submissionId, Instant acceptedAt, long verifiedVersionId) { }

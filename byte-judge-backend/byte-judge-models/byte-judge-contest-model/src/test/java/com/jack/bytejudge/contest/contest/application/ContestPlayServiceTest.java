@@ -107,7 +107,7 @@ class ContestPlayServiceTest {
                         .isEqualTo(Reason.REGISTRATION_CLOSED));
         play.submit(id, 99L, 1, 1000L, 500L, "JAVA_21", ENV, "code", "key-p", "POST_CONTEST");
         assertThat(client.commands).containsExactly(new SubmissionServiceClient.ContestSubmissionCommand(
-                id, 99L, 1000L, 500L, "JAVA_21", ENV, "code", "key-p", "POST_CONTEST", START, END));
+                id, 99L, 1000L, 500L, 1, "JAVA_21", ENV, "code", "key-p", "POST_CONTEST", START, END));
     }
 
     private long publish() {

@@ -40,6 +40,7 @@ public final class HttpSubmissionServiceClient implements SubmissionServiceClien
                 Map.entry("userId", Long.toString(command.userId())),
                 Map.entry("problemId", Long.toString(command.problemId())),
                 Map.entry("versionId", Long.toString(command.versionId())),
+                Map.entry("position", Integer.toString(command.position())),
                 Map.entry("language", command.language()),
                 Map.entry("environmentId", command.environmentId()),
                 Map.entry("sourceCode", command.sourceCode() == null ? "" : command.sourceCode()),
