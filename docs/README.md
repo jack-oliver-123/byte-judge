@@ -59,4 +59,4 @@ C 端目录沿用已有名称 `fontend-C`。跨端共享的功能规格保存在
 - [B 端第二版白色与淡青色原型](frontend-B/prototypes-v2/README.md)
 - [B 端纸墨松绿视觉原型](frontend-B/prototypes-pine/README.md)
 
-C 端尚无独立专题文档，对应目录暂以 `.gitkeep` 保留。
+- [C 端用户侧闭环验收记录](fontend-C/c-side-loop-verification.md)
