@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Optional;
 
 /** MyBatis adapter for contest-owned tables. */
-public final class MybatisContestRepository implements ContestRepository {
+public class MybatisContestRepository implements ContestRepository {
     private final ContestMapper mapper;
     private final IdentifierGenerator identifiers;
 

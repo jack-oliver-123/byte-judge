@@ -2,7 +2,6 @@
 -- executed, and record the trusted contest context from the admission gate. Existing rows keep
 -- NULL: their readVersionId came from an untrusted client and cannot be retroactively verified.
 ALTER TABLE submission
-    ADD COLUMN contestId BIGINT NULL AFTER scenario,
     ADD COLUMN verifiedVersionId BIGINT NULL AFTER contestId,
     ADD COLUMN verifiedEnvironmentId VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL
         AFTER verifiedVersionId;
