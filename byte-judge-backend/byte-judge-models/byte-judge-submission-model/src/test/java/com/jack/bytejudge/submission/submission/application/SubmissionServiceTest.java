@@ -83,6 +83,19 @@ class SubmissionServiceTest {
         assertThat(stats.passedProblemIds()).containsExactly(1000L);
     }
 
+    @Test
+    void publicPracticeRouteRejectsContestScenariosAndNeverStoresContestContext() {
+        var repo = new FakeRepo();
+        var service = new SubmissionService(repo);
+        assertThatThrownBy(() -> service.accept(1L, 1000L, 1L, "JAVA_21", "env", "code", "k", "CONTEST"))
+                .isInstanceOf(InvalidSubmissionException.class)
+                .hasMessageContaining("scenario");
+        assertThatThrownBy(() -> service.accept(1L, 1000L, 1L, "JAVA_21", "env", "code", "k", "AFTER_CONTEST"))
+                .isInstanceOf(InvalidSubmissionException.class)
+                .hasMessageContaining("scenario");
+        assertThat(repo.rows).isEmpty();
+    }
+
     private static long accept(SubmissionService service, String key, String source) {
         return service.accept(1L, 1000L, 1L, "JAVA_21", "env", source, key, null);
     }

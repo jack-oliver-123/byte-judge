@@ -34,6 +34,13 @@ byte-judge:
     practice-credential: ${BYTE_JUDGE_INTERNAL_PRACTICE_STATUS_CREDENTIAL}
     historical-service-name: ${BYTE_JUDGE_HISTORICAL_PROBLEM_SERVICE_NAME:submission}
     historical-credential: ${BYTE_JUDGE_INTERNAL_HISTORICAL_PROBLEM_CREDENTIAL}
+  internal:
+    # Trusted contest admission and frozen material read contracts.
+    contest-submission-credential: ${BYTE_JUDGE_INTERNAL_CONTEST_SUBMISSION_CREDENTIAL}
+    submission-material-credential: ${BYTE_JUDGE_INTERNAL_SUBMISSION_MATERIAL_CREDENTIAL}
+    contest-fixture-credential: ${BYTE_JUDGE_INTERNAL_CONTEST_FIXTURE_CREDENTIAL}
+  contest:
+    base-url: ${BYTE_JUDGE_CONTEST_BASE_URL:http://127.0.0.1:8084}
 spring:
   application:
     name: byte-judge-submission-model

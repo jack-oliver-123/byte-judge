@@ -21,6 +21,24 @@ const router = createRouter({
       component: () => import('@/layouts/MainLayout.vue'),
       children: [
         {
+          path: 'contests',
+          name: 'contests',
+          component: () => import('@/views/ContestsView.vue'),
+          meta: { title: '竞赛' },
+        },
+        {
+          path: 'contests/:id',
+          name: 'contest-detail',
+          component: () => import('@/views/ContestDetailView.vue'),
+          meta: { title: '比赛答题' },
+        },
+        {
+          path: 'my-contests',
+          name: 'my-contests',
+          component: () => import('@/views/MyContestsView.vue'),
+          meta: { title: '我的竞赛', requiresAuth: true },
+        },
+        {
           path: 'problems/:id',
           name: 'problem-detail',
           component: () => import('@/views/ProblemDetailView.vue'),

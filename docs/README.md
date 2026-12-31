@@ -48,6 +48,8 @@ C 端目录沿用已有名称 `fontend-C`。跨端共享的功能规格保存在
 - [规格 005：B 端普通用户管理](specs/005-admin-user-management.md)
 - [规格 006：题目发布闸门、不可变版本与下架](specs/006-problem-publication.md)
 - [规格 007：本人练习状态、提交历史筛选与历史题面快照](specs/007-practice-history.md)
+- [规格 008：我的消息](specs/008-my-messages.md)
+- [规格 009：竞赛全链路（报名、答题、正式榜、结算与消息）](specs/009-contests.md)
 
 ## 前端文档索引
 

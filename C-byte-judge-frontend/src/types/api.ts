@@ -209,3 +209,103 @@ export interface SubmissionQuery {
   pageNum: number
   pageSize: number
 }
+
+export type ContestTimeStatus = 'UPCOMING' | 'RUNNING' | 'ENDED'
+export type ContestSettlementStatus = 'UNSETTLED' | 'SETTLING' | 'SETTLED' | 'CORRECTING'
+export type ContestCategory = 'ALL' | 'RECOMMENDED' | 'HISTORY'
+
+export interface ContestSummary {
+  contestId: string
+  name: string
+  description: string
+  startAt: string
+  endAt: string
+  timeStatus: ContestTimeStatus
+  publishStatus: 'DRAFT' | 'PUBLISHED' | 'WITHDRAWN' | 'DELETED'
+  settlementStatus: ContestSettlementStatus
+  registrationCount: number
+  registered: boolean
+  actionLabel: string
+  problemCount: number | null
+}
+
+export interface MyContestItem {
+  contest: ContestSummary
+  participation: string | null
+  rank: number | null
+  cancellationNotice: string | null
+}
+
+export interface ContestProblemView {
+  contestId: string
+  position: number
+  problemId: string
+  versionId: string
+  problemNo: number
+  versionNo: number
+  title: string
+  difficulty: Difficulty | null
+  tags: string[] | null
+  statement: string
+  inputDescription: string
+  outputDescription: string
+  timeLimitCpuMs: number | null
+  timeLimitWallMs: number | null
+  memoryLimitMiB: number | null
+  language: Language
+  samples: SampleCase[] | null
+}
+
+export interface ContestProblemResult {
+  position: number
+  status: 'SOLVED' | 'FAILED' | 'UNSOLVED'
+  penaltyMinutes: number
+  firstAcceptedAt: string | null
+}
+
+export interface StandingEntry {
+  rank: number
+  userId: string
+  nickname: string | null
+  solved: number
+  penalty: number
+  lastAcMs: number
+  problems: ContestProblemResult[]
+}
+
+export interface StandingsView {
+  contestId: string
+  timeStatus: ContestTimeStatus
+  settlementStatus: ContestSettlementStatus
+  rankRevision: number
+  settledAt: string | null
+  entries: StandingEntry[]
+}
+
+export interface ContestQuery {
+  keyword?: string
+  from?: string
+  to?: string
+  status?: ContestTimeStatus | ''
+  category?: ContestCategory
+  pageNum: number
+  pageSize: number
+}
+
+export interface ContestSubmitRequest {
+  position: number
+  problemId: string
+  versionId: string
+  language: Language
+  environmentId: string
+  sourceCode: string
+  requestKey: string
+  scenario: 'CONTEST' | 'POST_CONTEST'
+}
+
+export interface ContestRunRequest {
+  position: number
+  sourceCode: string
+  customInput: string
+  requestKey: string
+}

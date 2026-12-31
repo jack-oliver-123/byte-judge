@@ -25,8 +25,74 @@ public interface SubmissionMapper {
             <if test="f.to != null"> AND createdAt &lt; #{f.to} </if>
             """;
 
+    @Select("SELECT UTC_TIMESTAMP(3)")
+    Instant serverTime();
+
     @Select("SELECT id, payloadDigest FROM submission WHERE userId = #{userId} AND requestKey = #{requestKey}")
     DigestRow findByRequestKey(@Param("userId") long userId, @Param("requestKey") String requestKey);
+
+    @Select("""
+            SELECT id, userId, problemId, readVersionId, environmentId, language, sourceCode,
+                   requestKey, payloadDigest, scenario, contestId, verifiedVersionId,
+                   verifiedEnvironmentId, status, effectiveVerdict, resultRevision, createdAt
+            FROM submission WHERE userId = #{userId} AND requestKey = #{requestKey}
+            """)
+    com.jack.bytejudge.submission.contest.application.port.ContestSubmissionRepository.ContestSubmissionRow
+        findContestByRequestKey(@Param("userId") long userId, @Param("requestKey") String requestKey);
+
+    @Insert("""
+            INSERT INTO submission (id, userId, problemId, readVersionId, environmentId, language,
+                sourceCode, requestKey, payloadDigest, scenario, contestId, verifiedVersionId,
+                verifiedEnvironmentId, status, effectiveVerdict, resultRevision, createdAt)
+            VALUES (#{r.id}, #{r.userId}, #{r.problemId}, #{r.readVersionId}, #{r.environmentId},
+                #{r.language}, #{r.sourceCode}, #{r.requestKey}, #{r.payloadDigest}, #{r.scenario},
+                #{r.contestId}, #{r.verifiedVersionId}, #{r.verifiedEnvironmentId},
+                #{r.status}, #{r.effectiveVerdict}, #{r.resultRevision}, #{r.createdAt})
+            """)
+    int insertContest(
+            @Param("r") com.jack.bytejudge.submission.contest.application.port.ContestSubmissionRepository.ContestSubmissionRow row);
+
+    @Select("""
+            SELECT id, userId, problemId, readVersionId, environmentId, language, sourceCode,
+                   requestKey, payloadDigest, scenario, contestId, verifiedVersionId,
+                   verifiedEnvironmentId, status, effectiveVerdict, resultRevision, createdAt
+            FROM submission WHERE contestId = #{contestId} AND scenario = 'CONTEST'
+            ORDER BY createdAt ASC, id ASC
+            """)
+    List<com.jack.bytejudge.submission.contest.application.port.ContestSubmissionRepository.ContestSubmissionRow>
+        findOfficial(@Param("contestId") long contestId);
+
+    @Select("""
+            SELECT COUNT(*) FROM submission
+            WHERE contestId = #{contestId} AND scenario = 'CONTEST'
+              AND (status <> 'FINISHED' OR effectiveVerdict IS NULL)
+            """)
+    int countActiveOfficial(@Param("contestId") long contestId);
+
+    @Select("""
+            SELECT COALESCE(SUM(resultRevision), 0) FROM submission
+            WHERE contestId = #{contestId} AND scenario = 'CONTEST'
+            """)
+    long sumResultRevision(@Param("contestId") long contestId);
+
+    @Update("""
+            UPDATE submission SET status = 'FINISHED', effectiveVerdict = #{verdict},
+                resultRevision = resultRevision + 1
+            WHERE id = #{submissionId} AND status = 'WAITING'
+            """)
+    int completeAndRevise(@Param("submissionId") long submissionId, @Param("verdict") String verdict);
+
+    @Update("""
+            UPDATE submission SET effectiveVerdict = #{verdict},
+                resultRevision = resultRevision + 1, updatedAt = UTC_TIMESTAMP(3)
+            WHERE id = #{submissionId} AND contestId = #{contestId}
+              AND scenario = 'CONTEST' AND status = 'FINISHED'
+            """)
+    int reviseOfficial(@Param("contestId") long contestId, @Param("submissionId") long submissionId,
+                       @Param("verdict") String verdict);
+
+    @Select("SELECT COALESCE(MAX(roundNo), 0) FROM submission_round WHERE submissionId = #{submissionId}")
+    int maxRoundNo(@Param("submissionId") long submissionId);
 
     @Insert("""
             INSERT INTO submission (id, userId, problemId, readVersionId, environmentId, language,
@@ -99,6 +165,14 @@ public interface SubmissionMapper {
             """)
     int insertRound(@Param("id") long id, @Param("submissionId") long submissionId,
                     @Param("verdict") String verdict, @Param("diagnostics") String diagnostics);
+
+    @Insert("""
+            INSERT INTO submission_round (id, submissionId, roundNo, status, verdict, diagnostics)
+            VALUES (#{id}, #{submissionId}, #{roundNo}, 'FINISHED', #{verdict}, #{diagnostics})
+            """)
+    int insertRoundWithNo(@Param("id") long id, @Param("submissionId") long submissionId,
+                          @Param("roundNo") int roundNo, @Param("verdict") String verdict,
+                          @Param("diagnostics") String diagnostics);
 
     @Select("""
             SELECT id, submissionId, roundNo, status, verdict, diagnostics

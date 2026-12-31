@@ -40,6 +40,8 @@ async function onCommand(command: string) {
     <el-header class="app-header">
       <el-menu mode="horizontal" router :default-active="$route.path" class="app-menu">
         <el-menu-item index="/problems">题库</el-menu-item>
+        <el-menu-item index="/contests">竞赛</el-menu-item>
+        <el-menu-item v-if="auth.identity" index="/my-contests">我的竞赛</el-menu-item>
         <el-menu-item v-if="auth.identity" index="/submissions">提交历史</el-menu-item>
         <el-menu-item v-if="auth.identity" index="/messages">
           我的消息

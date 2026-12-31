@@ -21,6 +21,13 @@ import type {
   SubmissionSummary,
   UnreadCount,
   UserProfile,
+  ContestProblemResult,
+  ContestProblemView,
+  ContestQuery,
+  ContestSummary,
+  MyContestItem,
+  StandingEntry,
+  StandingsView,
   Verdict,
   RunVerdict,
   PracticeStatus,
@@ -338,7 +345,151 @@ export function isUnreadCount(value: unknown): value is UnreadCount {
   return isRecord(value) && isNumber(value.unreadCount)
 }
 
-export function queryString(query: ProblemQuery | SubmissionQuery | MessageQuery): string {
+const contestTimeStatuses: string[] = ['UPCOMING', 'RUNNING', 'ENDED']
+const contestSettlementStatuses: string[] = ['UNSETTLED', 'SETTLING', 'SETTLED', 'CORRECTING']
+const contestPublishStatuses: string[] = ['DRAFT', 'PUBLISHED', 'WITHDRAWN', 'DELETED']
+
+function isNullableNumberValue(value: unknown): value is number | null {
+  return value === null || value === undefined || isNumber(value)
+}
+
+export function isContestSummary(value: unknown): value is ContestSummary {
+  return (
+    isRecord(value) &&
+    isId(value.contestId) &&
+    isString(value.name) &&
+    isString(value.description) &&
+    isString(value.startAt) &&
+    isString(value.endAt) &&
+    isString(value.timeStatus) &&
+    contestTimeStatuses.includes(value.timeStatus) &&
+    isString(value.publishStatus) &&
+    contestPublishStatuses.includes(value.publishStatus) &&
+    isString(value.settlementStatus) &&
+    contestSettlementStatuses.includes(value.settlementStatus) &&
+    isNumber(value.registrationCount) &&
+    typeof value.registered === 'boolean' &&
+    isString(value.actionLabel) &&
+    isNullableNumberValue(value.problemCount)
+  )
+}
+
+export function isContestPage(value: unknown): value is Page<ContestSummary> {
+  return (
+    isRecord(value) &&
+    isArray(value.items) &&
+    value.items.every(isContestSummary) &&
+    isNumber(value.total) &&
+    isNumber(value.pageNum) &&
+    isNumber(value.pageSize)
+  )
+}
+
+export function isMyContestItem(value: unknown): value is MyContestItem {
+  return (
+    isRecord(value) &&
+    isContestSummary(value.contest) &&
+    isNullableString(value.participation) &&
+    (value.rank === null || value.rank === undefined || isNumber(value.rank)) &&
+    isNullableString(value.cancellationNotice)
+  )
+}
+
+export function isMyContestPage(value: unknown): value is Page<MyContestItem> {
+  return (
+    isRecord(value) &&
+    isArray(value.items) &&
+    value.items.every(isMyContestItem) &&
+    isNumber(value.total) &&
+    isNumber(value.pageNum) &&
+    isNumber(value.pageSize)
+  )
+}
+
+export function isContestProblemView(value: unknown): value is ContestProblemView {
+  return (
+    isRecord(value) &&
+    isId(value.contestId) &&
+    isNumber(value.position) &&
+    isId(value.problemId) &&
+    isId(value.versionId) &&
+    isNumber(value.problemNo) &&
+    isNumber(value.versionNo) &&
+    isString(value.title) &&
+    (value.difficulty === null ||
+      value.difficulty === undefined ||
+      isDifficulty(value.difficulty)) &&
+    (value.tags === null ||
+      value.tags === undefined ||
+      (isArray(value.tags) && value.tags.every(isString))) &&
+    isString(value.statement) &&
+    isString(value.inputDescription) &&
+    isString(value.outputDescription) &&
+    isNullableNumber(value.timeLimitCpuMs) &&
+    isNullableNumber(value.timeLimitWallMs) &&
+    isNullableNumber(value.memoryLimitMiB) &&
+    value.language === 'JAVA_21' &&
+    !Object.hasOwn(value, 'materialJson') &&
+    !Object.hasOwn(value, 'contentDigest') &&
+    (value.samples === null ||
+      value.samples === undefined ||
+      (isArray(value.samples) && value.samples.every(isSampleCase)))
+  )
+}
+
+function isSampleCase(value: unknown): value is SampleCase {
+  return (
+    isRecord(value) &&
+    (value.kind === 'SAMPLE_INPUT' || value.kind === 'SAMPLE_OUTPUT') &&
+    isNumber(value.caseOrder) &&
+    isString(value.content)
+  )
+}
+
+function isContestProblemResult(value: unknown): value is ContestProblemResult {
+  return (
+    isRecord(value) &&
+    isNumber(value.position) &&
+    (value.status === 'SOLVED' || value.status === 'FAILED' || value.status === 'UNSOLVED') &&
+    isNumber(value.penaltyMinutes) &&
+    isNullableString(value.firstAcceptedAt)
+  )
+}
+
+function isStandingEntry(value: unknown): value is StandingEntry {
+  return (
+    isRecord(value) &&
+    isNumber(value.rank) &&
+    isId(value.userId) &&
+    isNullableString(value.nickname) &&
+    isNumber(value.solved) &&
+    isNumber(value.penalty) &&
+    isNumber(value.lastAcMs) &&
+    isArray(value.problems) &&
+    !Object.hasOwn(value, 'sourceCode') &&
+    !Object.hasOwn(value, 'phone') &&
+    value.problems.every(isContestProblemResult)
+  )
+}
+
+export function isStandingsView(value: unknown): value is StandingsView {
+  return (
+    isRecord(value) &&
+    isId(value.contestId) &&
+    isString(value.timeStatus) &&
+    contestTimeStatuses.includes(value.timeStatus) &&
+    isString(value.settlementStatus) &&
+    contestSettlementStatuses.includes(value.settlementStatus) &&
+    isNumber(value.rankRevision) &&
+    isNullableString(value.settledAt) &&
+    isArray(value.entries) &&
+    value.entries.every(isStandingEntry)
+  )
+}
+
+export function queryString(
+  query: ProblemQuery | SubmissionQuery | MessageQuery | ContestQuery,
+): string {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
