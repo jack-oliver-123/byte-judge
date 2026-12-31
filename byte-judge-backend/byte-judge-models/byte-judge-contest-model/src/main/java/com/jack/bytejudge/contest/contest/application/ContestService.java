@@ -82,6 +82,7 @@ public class ContestService {
                 throw new ContestRejectedException(Reason.INVALID_SUBMISSION, "私有赛题快照不完整或题序重复。");
             }
             String samplesJson = JSON.writeValueAsString(problem.samples() == null ? List.of() : problem.samples());
+            String tagsJson = JSON.writeValueAsString(problem.tags() == null ? List.of() : problem.tags());
             String digest = sha256(problem.statement() + "\u0000"
                     + JSON.writeValueAsString(problem.material()));
             ContestMaterial frozenMaterial = new ContestMaterial(problem.versionId(), problem.language(),
@@ -93,7 +94,7 @@ public class ContestService {
             rows.add(new ContestRepository.ContestProblemRow(repository.nextId(), contestId,
                     problem.position(), problem.problemId(), problem.versionId(),
                     problem.problemNo(), problem.versionNo(), problem.title(), problem.difficulty(),
-                    samplesJson, problem.statement(), problem.inputDescription() == null ? "" : problem.inputDescription(),
+                    tagsJson, problem.statement(), problem.inputDescription() == null ? "" : problem.inputDescription(),
                     problem.outputDescription() == null ? "" : problem.outputDescription(),
                     problem.timeLimitCpuMs(), problem.timeLimitWallMs(), problem.memoryLimitMiB(),
                     problem.language(), problem.environmentId(), samplesJson, materialJson, digest));

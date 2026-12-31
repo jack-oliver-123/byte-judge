@@ -19,7 +19,7 @@ const DEFAULT_SOURCE = `public class Main {
 }
 `
 // 后端公开详情不返回 environmentId；提交 DTO 需要一个非空环境标识。
-const JAVA_ENVIRONMENT_ID = 'java21'
+const JAVA_ENVIRONMENT_ID = 'java21-temurin-21.0.11'
 
 const route = useRoute()
 const router = useRouter()
