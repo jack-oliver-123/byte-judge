@@ -19,6 +19,8 @@ import com.jack.bytejudge.user.auth.domain.SessionRejectedException;
 import com.jack.bytejudge.user.auth.interfaces.http.InvalidRequestException;
 import com.jack.bytejudge.user.auth.interfaces.http.vo.RetryAfterView;
 import com.jack.bytejudge.user.auth.interfaces.internal.InternalAccessDeniedException;
+import com.jack.bytejudge.user.message.domain.InvalidMessageQueryException;
+import com.jack.bytejudge.user.message.domain.MessageNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
@@ -114,7 +116,8 @@ public class WebErrorAdvice extends CommonErrorAdvice {
         return respond(ApiError.ACCOUNT_CONFLICT, request);
     }
 
-    @ExceptionHandler({AccountInputException.class, InvalidRequestException.class})
+    @ExceptionHandler({AccountInputException.class, InvalidRequestException.class,
+            InvalidMessageQueryException.class})
     ResponseEntity<ApiResponse<Void>> invalidInput(HttpServletRequest request) {
         return respond(ApiError.INVALID_REQUEST, request);
     }
@@ -130,9 +133,9 @@ public class WebErrorAdvice extends CommonErrorAdvice {
         return respond(ApiError.CURRENT_PASSWORD_MISMATCH, request);
     }
 
-    /** Missing and administrator-owned targets are deliberately indistinguishable. */
-    @ExceptionHandler(UserNotFoundException.class)
-    ResponseEntity<ApiResponse<Void>> missingUser(HttpServletRequest request) {
+    /** Missing and inaccessible resources are deliberately indistinguishable. */
+    @ExceptionHandler({UserNotFoundException.class, MessageNotFoundException.class})
+    ResponseEntity<ApiResponse<Void>> missingResource(HttpServletRequest request) {
         return respond(ApiError.NOT_FOUND, request);
     }
 }

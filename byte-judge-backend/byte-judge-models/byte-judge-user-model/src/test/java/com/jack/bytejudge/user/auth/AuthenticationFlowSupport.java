@@ -167,6 +167,7 @@ final class AuthenticationFlowSupport implements AutoCloseable {
         environment.put("BYTE_JUDGE_SESSION_COOKIE_SECURE", "false");
         environment.put("BYTE_JUDGE_INTERNAL_GATEWAY_CREDENTIAL", internalCredential);
         environment.put("BYTE_JUDGE_INTERNAL_PROBLEM_CREDENTIAL", "problem-http-test-" + runId);
+        environment.put("BYTE_JUDGE_INTERNAL_CONTEST_CREDENTIAL", "contest-http-test-" + runId);
         // Short block duration for rate-limit acceptance; production defaults stay 10/15m.
         environment.put("BYTE_JUDGE_AUTH_RATE_LIMIT_BLOCK_DURATION", "30s");
         environment.put("BYTE_JUDGE_AUTH_RATE_LIMIT_NAMESPACE", "auth-http:" + runId + ":login");

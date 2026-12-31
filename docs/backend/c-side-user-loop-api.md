@@ -64,3 +64,21 @@ RUN 与正式提交使用各自的记录与 id，统计只计入有效 AC 的正
 用户服务的实时身份复核（提交服务自身按会话鉴权并强制归属）。真实 MySQL/Redis/Nacos 下的
 全链路联调与 go-judge 沙箱实跑未在本会话验证（Docker 不可用）。不要把这一点表述为已验收
 的生产可用性。
+
+## 我的消息（用户服务）
+
+本人接口均在 `ProtectedPaths` 内，网关与用户服务双重复核身份；写请求需要 CSRF。路由与
+`/internal/v1/contest-messages` 契约见 [008 我的消息](specs/008-my-messages.md)。
+
+| 方法 | 路由 | data |
+| --- | --- | --- |
+| GET | `/me/messages` | `status` 可省略或 `READ`/`UNREAD`；`pageNum≥1`、`pageSize∈{10,20,50}`（默认 20）；返回 `{items,total,pageNum,pageSize}`，按创建时间/编号倒序 |
+| GET | `/me/messages/unread-count` | `{unreadCount}`，仅本人可见未读消息 |
+| GET | `/me/messages/{id}` | 消息详情 |
+| POST | `/me/messages/{id}/read` | 首次记录已读时间并返回详情，重复读取保留首次时间 |
+| DELETE | `/me/messages/{id}` | 单条软删除，保留去重墓碑；报名与成绩不受影响 |
+
+`id`/`contestId`/`eventType`/`title`/`summary`/`createdAt`/`readAt`/`targetPath` 中 `readAt` 与
+`targetPath` 可空；数字编号以字符串输出。不存在、他人与已删除消息同为 `40400`，分页或编号
+非法为 `40000`。竞赛服务使用 `BYTE_JUDGE_INTERNAL_CONTEST_CREDENTIAL` 投递冻结的五类事件，
+重复投递按 `(recipientId,eventType,contestId,objectRevision)` 无操作。
