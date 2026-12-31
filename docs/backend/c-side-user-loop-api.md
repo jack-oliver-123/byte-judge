@@ -60,7 +60,11 @@ RUN 与正式提交使用各自的记录与 id，统计只计入有效 AC 的正
 与 `BYTE_JUDGE_INTERNAL_JUDGE_SERVICE_NAME`。雪花编号 `BYTE_JUDGE_SUBMISSION_WORKER_ID` /
 `BYTE_JUDGE_SUBMISSION_DATACENTER_ID` 仍需部署配置。
 
-**仍未完成**：网关 `ProtectedPaths` 尚未覆盖 `/submissions/**` 与 `/runs/**`，因此没有经过
-用户服务的实时身份复核（提交服务自身按会话鉴权并强制归属）。真实 MySQL/Redis/Nacos 下的
-全链路联调与 go-judge 沙箱实跑未在本会话验证（Docker 不可用）。不要把这一点表述为已验收
+**网关与实时身份复核**：`ProtectedPaths` 按完整路径段覆盖 `/submissions` 根及全部子路径、
+`/runs` 根及全部子路径（含 `/api/v1/submissions-old/**` 等近似前缀的排除），网关在进入提交服务
+前读取会话并调用用户服务内部身份接口复核权威账户状态、`authEpoch` 与角色；账号禁用或会话失效后
+下一次请求由网关拒绝（401/40100），不会下发到提交服务。提交服务仍按会话鉴权、执行 CSRF 校验并
+强制归属，直连服务不能绕过。公开题库 `/api/v1/problems/**` 与 `/api/v1/users/me` 等路径规则不变。
+
+真实 MySQL/Redis/Nacos 下的完整 go-judge 沙箱实跑未在本会话验证。不要把这一点表述为已验收
 的生产可用性。

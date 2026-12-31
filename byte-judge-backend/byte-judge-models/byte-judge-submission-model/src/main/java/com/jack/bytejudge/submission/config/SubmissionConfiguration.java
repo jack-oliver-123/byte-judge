@@ -38,8 +38,9 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.context.SecurityContextRepository;
 
 /**
- * Submission-service assembly. Gateway does not protect /submissions or /runs, so this service
- * owns authentication, CSRF and ownership enforcement; the shared BJSESSION carries the identity.
+ * Submission-service assembly. The gateway revalidates /submissions and /runs at ingress, while
+ * this service also owns authentication, CSRF and ownership enforcement on direct requests; the
+ * shared BJSESSION carries the identity.
  */
 @Configuration(proxyBeanMethods = false)
 @Import({SessionConfiguration.class, WebProtocolConfiguration.class})
