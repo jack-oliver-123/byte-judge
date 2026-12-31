@@ -168,8 +168,14 @@ export function isProblemPage(value: unknown, personal = false): value is Page<P
 
 export function isHistoricalProblem(value: unknown): value is HistoricalProblem {
   return (
-    isProblemSummary(value, false) &&
     isRecord(value) &&
+    isId(value.versionId) &&
+    isNumber(value.versionNo) &&
+    isString(value.title) &&
+    (value.difficulty === null || isDifficulty(value.difficulty)) &&
+    (value.tags === null ||
+      value.tags === undefined ||
+      (isArray(value.tags) && value.tags.every(isString))) &&
     isString(value.statement) &&
     isString(value.inputDescription) &&
     isString(value.outputDescription) &&

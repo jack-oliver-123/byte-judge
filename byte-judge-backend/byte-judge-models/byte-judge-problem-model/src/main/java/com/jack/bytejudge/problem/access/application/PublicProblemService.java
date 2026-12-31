@@ -105,7 +105,8 @@ public class PublicProblemService {
         }
         List<Sample> samples = sampleContent(snapshot);
         var content = snapshot.content();
-        return new PublicProblem(String.valueOf(row.problemId()), row.problemNo(), version.versionNo(),
+        return new PublicProblem(String.valueOf(row.problemId()), String.valueOf(version.id()),
+                row.problemNo(), version.versionNo(),
                 content.title(), content.difficulty() == null ? null : content.difficulty().name(),
                 content.tags(), content.statement(), content.inputDescription(),
                 content.outputDescription(), content.timeLimitCpuMs(), content.timeLimitWallMs(),
@@ -174,7 +175,8 @@ public class PublicProblemService {
     }
 
     private Summary summary(PublishedRow row, Long userId) {
-        return new Summary(String.valueOf(row.problemId()), row.problemNo(), row.versionNo(),
+        return new Summary(String.valueOf(row.problemId()), String.valueOf(row.versionId()),
+                row.problemNo(), row.versionNo(),
                 row.title(), row.difficulty(), row.tags(), practiceStatus(userId, row.problemId()));
     }
 
@@ -192,8 +194,11 @@ public class PublicProblemService {
         return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
-    public record Summary(String id, int problemNo, int versionNo, String title, String difficulty,
-                          List<String> tags, String practiceStatus) {
+    public record Summary(String id, String versionId, int problemNo, int versionNo, String title,
+                          String difficulty, List<String> tags,
+                          @com.fasterxml.jackson.annotation.JsonInclude(
+                                  com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                          String practiceStatus) {
     }
 
     public record PublicPage(List<Summary> items, int total, int pageNum, int pageSize) {
@@ -202,11 +207,14 @@ public class PublicProblemService {
     public record Sample(String kind, int caseOrder, String content) {
     }
 
-    public record PublicProblem(String id, int problemNo, int versionNo, String title, String difficulty,
+    public record PublicProblem(String id, String versionId, int problemNo, int versionNo, String title, String difficulty,
                                 List<String> tags, String statement, String inputDescription,
                                 String outputDescription, Integer timeLimitCpuMs,
                                 Integer timeLimitWallMs, Integer memoryLimitMiB, String language,
-                                List<Sample> samples, String practiceStatus) {
+                                List<Sample> samples,
+                                @com.fasterxml.jackson.annotation.JsonInclude(
+                                        com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                                String practiceStatus) {
     }
 
     public record HistoricalProblem(long versionId, int versionNo, String title, String difficulty,

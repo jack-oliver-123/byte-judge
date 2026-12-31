@@ -22,7 +22,7 @@ public interface PublicProblemRepository {
 
     Long nextProblemId(long problemNo);
 
-    record PublishedRow(long problemId, int problemNo, int versionNo, String title,
+    record PublishedRow(long problemId, long versionId, int problemNo, int versionNo, String title,
                         String difficulty, List<String> tags) {
     }
 }

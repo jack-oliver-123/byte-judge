@@ -139,7 +139,7 @@ class PublicProblemServiceTest {
     }
 
     private static PublishedRow row(long id, int problemNo) {
-        return new PublishedRow(id, problemNo, 1, "Title", "EASY", List.of("tag"));
+        return new PublishedRow(id, 900L + id, problemNo, 1, "Title", "EASY", List.of("tag"));
     }
 
     private static final class FakeProblems implements PublicProblemRepository {

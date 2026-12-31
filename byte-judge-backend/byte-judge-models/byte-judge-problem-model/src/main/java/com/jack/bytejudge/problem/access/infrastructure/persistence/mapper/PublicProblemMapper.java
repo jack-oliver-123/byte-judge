@@ -28,7 +28,7 @@ public interface PublicProblemMapper {
 
     @Select("""
             <script>
-            SELECT p.id AS problemId, p.problemNo, v.versionNo, s.title, s.difficulty,
+            SELECT p.id AS problemId, v.id AS versionId, p.problemNo, v.versionNo, s.title, s.difficulty,
                    CAST(s.tags AS CHAR) AS tags
             """ + VISIBLE + """
             <choose>
@@ -56,7 +56,7 @@ public interface PublicProblemMapper {
 
     @Select("""
             <script>
-            SELECT p.id AS problemId, p.problemNo, v.versionNo, s.title, s.difficulty,
+            SELECT p.id AS problemId, v.id AS versionId, p.problemNo, v.versionNo, s.title, s.difficulty,
                    CAST(s.tags AS CHAR) AS tags
             """ + VISIBLE + """
             <choose>
@@ -105,7 +105,10 @@ public interface PublicProblemMapper {
     long count(@Param("keywords") List<String> keywords, @Param("difficulty") String difficulty,
                @Param("tags") List<String> tags);
 
-    @Select(VISIBLE + " AND p.id = #{problemId}")
+    @Select("""
+            SELECT p.id AS problemId, v.id AS versionId, p.problemNo, v.versionNo, s.title, s.difficulty,
+                   CAST(s.tags AS CHAR) AS tags
+            """ + VISIBLE + " AND p.id = #{problemId}")
     PublicProblemRow findVisible(@Param("problemId") long problemId);
 
     @Select("""
@@ -124,7 +127,7 @@ public interface PublicProblemMapper {
             """)
     Long nextProblemId(@Param("problemNo") long problemNo);
 
-    record PublicProblemRow(long problemId, int problemNo, int versionNo, String title,
+    record PublicProblemRow(long problemId, long versionId, int problemNo, int versionNo, String title,
                             String difficulty, String tags) {
         public List<String> tagList() {
             if (tags == null || tags.isBlank()) {

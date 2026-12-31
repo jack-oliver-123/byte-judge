@@ -42,7 +42,7 @@ class PublicProblemControllerTest {
 
     @Test
     void detailReturnsOnlyPublicFields() throws Exception {
-        when(service.detail(11L, null)).thenReturn(new PublicProblemService.PublicProblem("11", 1000, 1,
+        when(service.detail(11L, null)).thenReturn(new PublicProblemService.PublicProblem("11", "9011", 1000, 1,
                 "Title", "EASY", List.of("tag"), "statement", "in", "out", 1000, 2000, 256,
                 "JAVA_21", List.of(new PublicProblemService.Sample("SAMPLE_INPUT", 1, "sample")), null));
 

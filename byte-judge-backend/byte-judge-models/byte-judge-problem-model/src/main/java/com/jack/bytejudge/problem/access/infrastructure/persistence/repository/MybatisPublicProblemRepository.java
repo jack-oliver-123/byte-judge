@@ -47,7 +47,7 @@ public final class MybatisPublicProblemRepository implements PublicProblemReposi
     }
 
     private PublishedRow toRow(PublicProblemRow row) {
-        return new PublishedRow(row.problemId(), row.problemNo(), row.versionNo(), row.title(),
+        return new PublishedRow(row.problemId(), row.versionId(), row.problemNo(), row.versionNo(), row.title(),
                 row.difficulty(), row.tagList());
     }
 }
