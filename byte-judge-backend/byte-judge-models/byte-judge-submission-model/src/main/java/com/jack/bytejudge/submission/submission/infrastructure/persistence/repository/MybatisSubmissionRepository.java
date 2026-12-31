@@ -1,6 +1,7 @@
 package com.jack.bytejudge.submission.submission.infrastructure.persistence.repository;
 
 import com.baomidou.mybatisplus.core.incrementer.IdentifierGenerator;
+import com.jack.bytejudge.submission.submission.application.HistoryFilters;
 import com.jack.bytejudge.submission.submission.application.port.SubmissionRepository;
 import com.jack.bytejudge.submission.submission.infrastructure.persistence.mapper.SubmissionMapper;
 import java.util.List;
@@ -28,8 +29,13 @@ public final class MybatisSubmissionRepository implements SubmissionRepository {
         mapper.insert(new SubmissionRecord(id, record.userId(), record.problemId(),
                 record.readVersionId(), record.environmentId(), record.language(),
                 record.sourceCode(), record.requestKey(), record.payloadDigest(), record.scenario(),
-                record.status(), record.effectiveVerdict(), record.createdAt()));
+                null, null, null, record.status(), record.effectiveVerdict(), record.createdAt()));
         return id;
+    }
+
+    @Override
+    public boolean bindExecution(long submissionId, long versionId, String environmentId, Long contestId) {
+        return mapper.bindExecution(submissionId, versionId, environmentId, contestId) == 1;
     }
 
     @Override
@@ -38,19 +44,20 @@ public final class MybatisSubmissionRepository implements SubmissionRepository {
     }
 
     @Override
-    public List<SubmissionRecord> findPage(long userId, long problemId, String verdict,
+    public List<SubmissionRecord> findPage(long userId, HistoryFilters filters,
                                            long offset, int limit) {
-        return mapper.findPage(userId, problemId, verdict, offset, limit);
+        return mapper.findPage(userId, filters, offset, limit);
     }
 
     @Override
-    public long count(long userId, long problemId, String verdict) {
-        return mapper.count(userId, problemId, verdict);
+    public long count(long userId, HistoryFilters filters) {
+        return mapper.count(userId, filters);
     }
 
     @Override
     public Aggregate aggregate(long userId) {
-        return new Aggregate(mapper.countAll(userId), mapper.count(userId, 0L, "AC"),
+        return new Aggregate(mapper.countAll(userId), mapper.count(userId,
+                HistoryFilters.parse(null, "AC", null, null, null, null, null, null)),
                 mapper.findPassedProblemIds(userId));
     }
 

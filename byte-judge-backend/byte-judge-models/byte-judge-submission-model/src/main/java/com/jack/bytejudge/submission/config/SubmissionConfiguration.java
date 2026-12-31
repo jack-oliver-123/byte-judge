@@ -18,6 +18,14 @@ import com.jack.bytejudge.submission.submission.application.port.JudgeSubmission
 import com.jack.bytejudge.submission.submission.application.port.ProblemMaterialClient;
 import com.jack.bytejudge.submission.submission.application.port.SubmissionRepository;
 import com.jack.bytejudge.submission.submission.config.ExecutionInfraProperties;
+import com.jack.bytejudge.submission.submission.history.application.PracticeStatusService;
+import com.jack.bytejudge.submission.submission.history.application.port.HistoricalProblemClient;
+import com.jack.bytejudge.submission.submission.history.application.port.PracticeStatusRepository;
+import com.jack.bytejudge.submission.submission.history.config.HistoryProperties;
+import com.jack.bytejudge.submission.submission.history.infrastructure.client.HttpHistoricalProblemClient;
+import com.jack.bytejudge.submission.submission.history.infrastructure.persistence.mapper.PracticeStatusMapper;
+import com.jack.bytejudge.submission.submission.history.infrastructure.persistence.repository.MybatisPracticeStatusRepository;
+import com.jack.bytejudge.submission.submission.history.interfaces.http.PracticeStatusGuard;
 import com.jack.bytejudge.submission.submission.infrastructure.client.HttpJudgeSubmissionClient;
 import com.jack.bytejudge.submission.submission.infrastructure.client.HttpProblemMaterialClient;
 import com.jack.bytejudge.submission.submission.infrastructure.persistence.mapper.SubmissionMapper;
@@ -43,14 +51,16 @@ import org.springframework.security.web.context.SecurityContextRepository;
  */
 @Configuration(proxyBeanMethods = false)
 @Import({SessionConfiguration.class, WebProtocolConfiguration.class})
-@EnableConfigurationProperties({JudgeClientProperties.class, ExecutionInfraProperties.class})
-@MapperScan(basePackageClasses = {SubmissionMapper.class, RunMapper.class})
+@EnableConfigurationProperties({JudgeClientProperties.class, ExecutionInfraProperties.class,
+        HistoryProperties.class})
+@MapperScan(basePackageClasses = {SubmissionMapper.class, RunMapper.class, PracticeStatusMapper.class})
 public class SubmissionConfiguration {
 
     @Bean
     SecurityFilterChain submissionSecurity(HttpSecurity http, CsrfTokenRepository csrfTokens,
                                            SecurityContextRepository contexts) throws Exception {
         http.authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers("/internal/v1/**").permitAll()
                         .requestMatchers("/api/v1/submissions/**", "/api/v1/runs/**",
                                 "/api/v1/me/statistics").authenticated()
                         .anyRequest().denyAll())
@@ -62,7 +72,8 @@ public class SubmissionConfiguration {
                 .formLogin(login -> login.disable())
                 .httpBasic(basic -> basic.disable())
                 .logout(logout -> logout.disable())
-                .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens)
+                .csrf(csrf -> csrf.ignoringRequestMatchers("/internal/v1/**")
+                        .csrfTokenRepository(csrfTokens)
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()));
         return http.build();
     }
@@ -126,5 +137,28 @@ public class SubmissionConfiguration {
                 properties.credential(), java.time.Duration.ofSeconds(5));
         return new RunService(runs, client, properties.environmentId(), properties.cpuTimeMs(),
                 properties.wallTimeMs(), properties.memoryMiB());
+    }
+
+    @Bean
+    PracticeStatusRepository practiceStatusRepository(PracticeStatusMapper mapper) {
+        return new MybatisPracticeStatusRepository(mapper);
+    }
+
+    @Bean
+    PracticeStatusService practiceStatusService(PracticeStatusRepository repository) {
+        return new PracticeStatusService(repository);
+    }
+
+    @Bean
+    PracticeStatusGuard practiceStatusGuard(HistoryProperties properties) {
+        return new PracticeStatusGuard(properties.practiceServiceName(), properties.practiceCredential());
+    }
+
+    @Bean
+    HistoricalProblemClient historicalProblemClient(ExecutionInfraProperties properties,
+                                                    HistoryProperties history) {
+        return new HttpHistoricalProblemClient(java.net.URI.create(properties.problemBaseUrl()),
+                history.historicalServiceName(), history.historicalCredential(),
+                java.time.Duration.ofSeconds(5));
     }
 }

@@ -1513,6 +1513,10 @@ final class AuthenticationFlowSupport implements AutoCloseable {
                 // real problem JVM, so it has to supply one of its own.
                 overrides.put("BYTE_JUDGE_INTERNAL_EXECUTION_MATERIAL_CREDENTIAL",
                         "execution-material-http-test-" + runId);
+                overrides.put("BYTE_JUDGE_INTERNAL_HISTORICAL_PROBLEM_CREDENTIAL",
+                        "historical-problem-http-test-" + runId);
+                overrides.put("BYTE_JUDGE_INTERNAL_PRACTICE_STATUS_CREDENTIAL",
+                        "practice-status-http-test-" + runId);
                 overrides.put("MANAGEMENT_PORT", Integer.toString(problemHealthPort));
                 var problem = launchJar("problem", jar,
                         webEnvironment(overrides, "problem", problemPort, problemHealthPort));

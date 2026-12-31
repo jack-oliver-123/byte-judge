@@ -44,7 +44,7 @@ class PublicProblemServiceTest {
         problems.visible.put(11L, row(11L, 1000));
         var service = new PublicProblemService(problems, versions, store);
 
-        var detail = service.detail(11L);
+        var detail = service.detail(11L, null);
 
         assertThat(detail.title()).isEqualTo("Published");
         assertThat(detail.versionNo()).isEqualTo(3);
@@ -64,7 +64,7 @@ class PublicProblemServiceTest {
         problems.visible.put(11L, row(11L, 1000));
         var service = new PublicProblemService(problems, versions, store);
 
-        assertThatThrownBy(() -> service.detail(11L))
+        assertThatThrownBy(() -> service.detail(11L, null))
                 .isInstanceOf(ProblemNotAccessibleException.class);
         assertThat(store.readDigests).isEmpty();
     }
@@ -80,7 +80,7 @@ class PublicProblemServiceTest {
         problems.visible.put(11L, row(11L, 1000));
         var service = new PublicProblemService(problems, versions, new RecordingStore());
 
-        assertThatThrownBy(() -> service.detail(11L))
+        assertThatThrownBy(() -> service.detail(11L, null))
                 .isInstanceOf(ProblemNotAccessibleException.class);
     }
 
@@ -93,7 +93,7 @@ class PublicProblemServiceTest {
         problems.next.put(1000L, 12L);
         var service = new PublicProblemService(problems, new FakeVersions(), new RecordingStore());
 
-        var navigation = service.navigation(11L);
+        var navigation = service.navigation(11L, null);
 
         assertThat(navigation.previous()).isNull();
         assertThat(navigation.next().problemNo()).isEqualTo(1001);
@@ -150,6 +150,11 @@ class PublicProblemServiceTest {
         @Override
         public List<PublishedRow> findPage(List<String> keywords, String difficulty, List<String> tags,
                                            long offset, int limit) {
+            return findAll(keywords, difficulty, tags);
+        }
+
+        @Override
+        public List<PublishedRow> findAll(List<String> keywords, String difficulty, List<String> tags) {
             return visible.values().stream()
                     .sorted(java.util.Comparator.comparingInt(PublishedRow::problemNo)).toList();
         }

@@ -1,7 +1,9 @@
 package com.jack.bytejudge.submission.submission.application.port;
 
+import com.jack.bytejudge.submission.submission.application.HistoryFilters;
 import java.util.List;
 import java.util.Optional;
+import java.time.Instant;
 
 /** Ownership-scoped persistence. Every read/write is keyed by the authenticated userId. */
 public interface SubmissionRepository {
@@ -12,11 +14,14 @@ public interface SubmissionRepository {
     /** Inserts a new submission; the (userId, requestKey) unique key is the final guard. */
     long insert(SubmissionRecord record);
 
+    /** Binds the trusted version/material used for execution and optional contest context. */
+    boolean bindExecution(long submissionId, long versionId, String environmentId, Long contestId);
+
     Optional<SubmissionRecord> findOwned(long userId, long submissionId);
 
-    List<SubmissionRecord> findPage(long userId, long problemId, String verdict, long offset, int limit);
+    List<SubmissionRecord> findPage(long userId, HistoryFilters filters, long offset, int limit);
 
-    long count(long userId, long problemId, String verdict);
+    long count(long userId, HistoryFilters filters);
 
     /** UserId-scoped aggregate facts for FR-10; no unbounded row scan in the service. */
     Aggregate aggregate(long userId);
@@ -31,7 +36,8 @@ public interface SubmissionRepository {
     record SubmissionRecord(long id, long userId, long problemId, long readVersionId,
                             String environmentId, String language, String sourceCode,
                             String requestKey, String payloadDigest, String scenario,
-                            String status, String effectiveVerdict, String createdAt) {
+                            Long contestId, Long verifiedVersionId, String verifiedEnvironmentId,
+                            String status, String effectiveVerdict, Instant createdAt) {
     }
 
     record Aggregate(long submissions, long accepted, List<Long> passedProblemIds) {

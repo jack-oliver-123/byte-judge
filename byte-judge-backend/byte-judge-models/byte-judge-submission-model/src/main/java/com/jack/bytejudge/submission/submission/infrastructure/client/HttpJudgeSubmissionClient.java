@@ -97,10 +97,16 @@ public final class HttpJudgeSubmissionClient implements JudgeSubmissionClient {
         if (reason != null && (reason.startsWith("SE") || reason.startsWith("ENVIRONMENT_MISSING"))) {
             return "SE";
         }
+        String first = null;
         for (var point : cases) {
-            return point.path("verdict").asString();
+            String verdict = point.path("verdict").asString();
+            if (first == null) {
+                first = verdict;
+            } else if (!first.equals(verdict)) {
+                return "WA"; // A mixed point result is never AC.
+            }
         }
-        return "SE"; // A failed execution with no point result is a platform condition.
+        return first == null ? "SE" : first; // A failed execution with no point result is SE.
     }
 
     /** Builds the frozen request shape: pointNo counts from 1, paired case numbers are stable. */

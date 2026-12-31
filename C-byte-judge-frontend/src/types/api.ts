@@ -33,18 +33,10 @@ export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD'
 export type Verdict = 'AC' | 'WA' | 'CE' | 'TLE' | 'MLE' | 'RE' | 'OLE' | 'SE'
 /** RUN verdicts from HttpJudgeRunClient — never AC/WA (RUN does not compare answers). */
 export type RunVerdict =
-  | 'RUN_COMPLETED'
-  | 'COMPILE_ERROR'
-  | 'RUNTIME_ERROR'
-  | 'RESOURCE_LIMIT'
-  | 'SYSTEM_ERROR'
+  'RUN_COMPLETED' | 'COMPILE_ERROR' | 'RUNTIME_ERROR' | 'RESOURCE_LIMIT' | 'SYSTEM_ERROR'
 /** Submission / RUN lifecycle constraint in V1__create_submission.sql. */
 export type SubmissionStatus = 'WAITING' | 'RUNNING' | 'FINISHED'
 export type Language = 'JAVA_21'
-
-/** Java long IDs in submission/run/statistics records are serialized as JSON numbers;
- *  accept both numbers and decimal strings and normalize at call sites. */
-export type NumericId = string | number
 
 export interface Page<T> {
   items: T[]
@@ -53,14 +45,34 @@ export interface Page<T> {
   pageSize: number
 }
 
-/** PublicProblemService.Summary */
+export type PracticeStatus = 'UNTRIED' | 'ATTEMPTED' | 'PASSED'
+
+/** PublicProblemService.Summary: ids are decimal strings; practiceStatus only for the owner. */
 export interface ProblemSummary {
   id: string
+  versionId: string
   problemNo: number
   versionNo: number
   title: string
   difficulty: Difficulty | null
   tags: string[] | null
+  practiceStatus?: PracticeStatus | null
+}
+
+export interface HistoricalProblem {
+  versionId: string
+  versionNo: number
+  title: string
+  difficulty: Difficulty | null
+  tags: string[] | null
+  statement: string
+  inputDescription: string
+  outputDescription: string
+  timeLimitCpuMs: number | null
+  timeLimitWallMs: number | null
+  memoryLimitMiB: number | null
+  language: Language
+  samples: SampleCase[] | null
 }
 
 /** PublicProblemService.Sample — kind is SAMPLE_INPUT or SAMPLE_OUTPUT. */
@@ -89,31 +101,33 @@ export interface ProblemNavigation {
 }
 
 export interface SubmissionAccepted {
-  submissionId: NumericId
+  submissionId: string
 }
 
 export interface RunAccepted {
-  runId: NumericId
+  runId: string
 }
 
 /** SubmissionRepository.SubmissionRecord (public projection). */
 export interface SubmissionSummary {
-  id: NumericId
-  problemId: NumericId
-  readVersionId: NumericId
+  id: string
+  problemId: string
+  readVersionId: string
   environmentId: string
   language: Language
   sourceCode: string
-  scenario: string
+  scenario: 'PRACTICE' | 'CONTEST' | 'POST_CONTEST'
   status: SubmissionStatus
   effectiveVerdict: Verdict | null
+  contestId: string | null
+  verifiedVersionId: string | null
   createdAt: string
 }
 
 /** SubmissionRepository.RoundRecord. */
 export interface SubmissionRound {
-  id: NumericId
-  submissionId: NumericId
+  id: string
+  submissionId: string
   roundNo: number
   status: string
   verdict: Verdict | null
@@ -126,8 +140,8 @@ export interface SubmissionDetail extends SubmissionSummary {
 
 /** RunRepository.RunRecord. */
 export interface RunResult {
-  id: NumericId
-  problemId: NumericId
+  id: string
+  problemId: string
   sourceCode: string
   customInput: string
   status: 'WAITING' | 'RUNNING' | 'FINISHED'
@@ -144,13 +158,14 @@ export interface Statistics {
   submissions: number
   accepted: number
   passedProblems: number
-  passedProblemIds: NumericId[]
+  passedProblemIds: string[]
 }
 
 export interface ProblemQuery {
   keyword?: string
   difficulty?: Difficulty | ''
   tags?: string
+  practiceStatus?: PracticeStatus | ''
   pageNum: number
   pageSize: number
 }
@@ -158,6 +173,12 @@ export interface ProblemQuery {
 export interface SubmissionQuery {
   problemId?: string
   verdict?: Verdict | ''
+  language?: Language | ''
+  status?: SubmissionStatus | ''
+  scenario?: 'PRACTICE' | 'CONTEST' | 'POST_CONTEST' | ''
+  contestId?: string
+  from?: string
+  to?: string
   pageNum: number
   pageSize: number
 }
