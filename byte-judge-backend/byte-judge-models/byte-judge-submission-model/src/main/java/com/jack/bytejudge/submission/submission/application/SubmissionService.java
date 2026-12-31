@@ -41,6 +41,10 @@ public class SubmissionService {
             throw new InvalidSubmissionException("Invalid submission payload.");
         }
         String acceptedScenario = scenario == null || scenario.isBlank() ? "PRACTICE" : scenario;
+        // Only the trusted contest internal entry point may set CONTEST or AFTER_CONTEST.
+        if (!"PRACTICE".equals(acceptedScenario)) {
+            throw new InvalidSubmissionException("Invalid submission scenario: only PRACTICE is allowed here.");
+        }
         String digest = RequestKey.digest(requestKey, problemId, readVersionId, language,
                 environmentId, sourceCode);
         var previous = submissions.findByRequestKey(userId, requestKey);
@@ -53,9 +57,9 @@ public class SubmissionService {
         }
         long id = submissions.insert(new SubmissionRepository.SubmissionRecord(0L, userId, problemId,
                 readVersionId, environmentId, language, sourceCode, requestKey, digest,
-                acceptedScenario, "WAITING", null, Instant.now().toString()));
+                acceptedScenario, null, null, null, "WAITING", null, Instant.now()));
         if (executor != null) {
-            executor.execute(id, problemId, sourceCode);
+            executor.execute(id, problemId, readVersionId, language, environmentId, sourceCode);
         }
         return id;
     }
@@ -69,27 +73,31 @@ public class SubmissionService {
         return submissions.findRounds(userId, submissionId);
     }
 
-    public SubmissionPage history(long userId, long problemId, String verdict, int pageNum, int pageSize) {
+    public SubmissionPage history(long userId, HistoryFilters filters, int pageNum, int pageSize) {
         if (pageNum < 1 || pageSize != 10 && pageSize != 20 && pageSize != 50) {
             throw new InvalidSubmissionException("Invalid pagination parameters.");
         }
-        long total = submissions.count(userId, problemId, verdict);
+        int total = (int) Math.min(Integer.MAX_VALUE, submissions.count(userId, filters));
         List<SubmissionRecord> rows = total == 0 ? List.of()
-                : submissions.findPage(userId, problemId, verdict, (long) (pageNum - 1) * pageSize, pageSize);
+                : submissions.findPage(userId, filters, (long) (pageNum - 1) * pageSize, pageSize);
         return new SubmissionPage(rows, total, pageNum, pageSize);
     }
 
     /** FR-10: only effective AC submissions count, and a problem is passed once. */
     public Statistics statistics(long userId) {
         Aggregate aggregate = submissions.aggregate(userId);
-        return new Statistics(aggregate.submissions(), aggregate.accepted(),
+        return new Statistics(count(aggregate.submissions()), count(aggregate.accepted()),
                 aggregate.passedProblemIds().size(), aggregate.passedProblemIds());
     }
 
-    public record SubmissionPage(List<SubmissionRecord> items, long total, int pageNum, int pageSize) {
+    private static int count(long value) {
+        return (int) Math.min(Integer.MAX_VALUE, value);
     }
 
-    public record Statistics(long submissions, long accepted, long passedProblems,
+    public record SubmissionPage(List<SubmissionRecord> items, int total, int pageNum, int pageSize) {
+    }
+
+    public record Statistics(int submissions, int accepted, int passedProblems,
                              List<Long> passedProblemIds) {
     }
 }

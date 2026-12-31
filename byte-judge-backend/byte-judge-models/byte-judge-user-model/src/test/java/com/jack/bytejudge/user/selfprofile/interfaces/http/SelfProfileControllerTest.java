@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
@@ -47,14 +48,38 @@ class SelfProfileControllerTest {
     @Test
     void profileReadUsesOnlyThePrincipal() throws Exception {
         signIn(42L);
-        when(service.profile(42L)).thenReturn(new SelfProfile("昵称", null));
+        when(service.profile(42L)).thenReturn(new SelfProfile("昵称", null, null));
 
         mvc.perform(get("/api/v1/users/me/profile"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.nickname").value("昵称"))
-                .andExpect(jsonPath("$.data.bio").doesNotExist());
+                .andExpect(jsonPath("$.data.bio").doesNotExist())
+                .andExpect(jsonPath("$.data.phone").doesNotExist());
 
         verify(service).profile(42L);
+    }
+
+    @Test
+    void profileUpdatePassesTheNormalizedOwnedFieldsOnly() throws Exception {
+        signIn(42L);
+        when(service.update(eq(42L), eq("昵称"), eq("简介"), eq(" 13800138000 "), any()))
+                .thenReturn(new SelfProfile("昵称", "简介", "13800138000"));
+
+        mvc.perform(post("/api/v1/users/me/profile")
+                        .contentType("application/json")
+                        .content("{\"nickname\":\"昵称\",\"bio\":\"简介\",\"phone\":\" 13800138000 \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.phone").value("13800138000"));
+    }
+
+    @Test
+    void profileBodyWithServerControlledFieldIsRejected() throws Exception {
+        signIn(42L);
+        mvc.perform(post("/api/v1/users/me/profile")
+                        .contentType("application/json")
+                        .content("{\"nickname\":\"n\",\"bio\":null,\"phone\":null,\"role\":\"admin\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ApiError.INVALID_REQUEST.code()));
     }
 
     @Test

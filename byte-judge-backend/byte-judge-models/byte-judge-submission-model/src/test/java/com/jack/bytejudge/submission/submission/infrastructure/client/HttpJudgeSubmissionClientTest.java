@@ -31,7 +31,7 @@ class HttpJudgeSubmissionClientTest {
         stub.createContext("/internal/v1/executions", exchange -> {
             capturedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             byte[] answer = ("{\"code\":0,\"data\":{\"status\":\"FAILED\","
-                    + "\"executionFailureReason\":null,\"cases\":[{\"verdict\":\"WA\"}]}}")
+                    + "\"executionFailureReason\":null,\"cases\":[{\"verdict\":\"AC\"},{\"verdict\":\"WA\"}]}}")
                     .getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, answer.length);

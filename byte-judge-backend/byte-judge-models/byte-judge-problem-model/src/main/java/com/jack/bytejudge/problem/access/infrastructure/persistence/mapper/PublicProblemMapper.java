@@ -28,7 +28,7 @@ public interface PublicProblemMapper {
 
     @Select("""
             <script>
-            SELECT p.id AS problemId, p.problemNo, v.versionNo, s.title, s.difficulty,
+            SELECT p.id AS problemId, v.id AS versionId, p.problemNo, v.versionNo, s.title, s.difficulty,
                    CAST(s.tags AS CHAR) AS tags
             """ + VISIBLE + """
             <choose>
@@ -56,6 +56,33 @@ public interface PublicProblemMapper {
 
     @Select("""
             <script>
+            SELECT p.id AS problemId, v.id AS versionId, p.problemNo, v.versionNo, s.title, s.difficulty,
+                   CAST(s.tags AS CHAR) AS tags
+            """ + VISIBLE + """
+            <choose>
+              <when test="keywords != null and keywords.size() > 0">
+                <foreach collection="keywords" item="word" open="AND (" close=")" separator=" AND ">
+                  (p.problemNo LIKE CONCAT('%', #{word}, '%') ESCAPE '!'
+                   OR s.title LIKE CONCAT('%', #{word}, '%') ESCAPE '!'
+                   OR s.statement LIKE CONCAT('%', #{word}, '%') ESCAPE '!'
+                   OR s.inputDescription LIKE CONCAT('%', #{word}, '%') ESCAPE '!'
+                   OR s.outputDescription LIKE CONCAT('%', #{word}, '%') ESCAPE '!')
+                </foreach>
+              </when>
+            </choose>
+            <if test="difficulty != null"> AND s.difficulty = #{difficulty} </if>
+            <foreach collection="tags" item="tag">
+              AND JSON_CONTAINS(s.tags, JSON_QUOTE(#{tag}))
+            </foreach>
+            ORDER BY p.problemNo ASC
+            </script>
+            """)
+    List<PublicProblemRow> findAll(@Param("keywords") List<String> keywords,
+                                   @Param("difficulty") String difficulty,
+                                   @Param("tags") List<String> tags);
+
+    @Select("""
+            <script>
             SELECT COUNT(*)
             """ + VISIBLE + """
             <choose>
@@ -78,7 +105,10 @@ public interface PublicProblemMapper {
     long count(@Param("keywords") List<String> keywords, @Param("difficulty") String difficulty,
                @Param("tags") List<String> tags);
 
-    @Select(VISIBLE + " AND p.id = #{problemId}")
+    @Select("""
+            SELECT p.id AS problemId, v.id AS versionId, p.problemNo, v.versionNo, s.title, s.difficulty,
+                   CAST(s.tags AS CHAR) AS tags
+            """ + VISIBLE + " AND p.id = #{problemId}")
     PublicProblemRow findVisible(@Param("problemId") long problemId);
 
     @Select("""
@@ -97,7 +127,7 @@ public interface PublicProblemMapper {
             """)
     Long nextProblemId(@Param("problemNo") long problemNo);
 
-    record PublicProblemRow(long problemId, int problemNo, int versionNo, String title,
+    record PublicProblemRow(long problemId, long versionId, int problemNo, int versionNo, String title,
                             String difficulty, String tags) {
         public List<String> tagList() {
             if (tags == null || tags.isBlank()) {

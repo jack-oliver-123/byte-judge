@@ -2,17 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { getPersonalProblem, getPersonalNavigation } from '@/api/personal'
 import { getProblem, getNavigation } from '@/api/problems'
 import { getRun, getSubmission, runSolution, submitSolution } from '@/api/submissions'
 import { useAuthStore } from '@/stores/auth'
 import { clearDrafts, loadDraft, saveDraft, type DraftScope } from '@/lib/draft-cache'
-import {
-  errorMessage,
-  newRequestKey,
-  POLL_INTERVAL_MS,
-  seMessage,
-  withTimeout,
-} from '@/lib/poll'
+import { errorMessage, newRequestKey, POLL_INTERVAL_MS, seMessage, withTimeout } from '@/lib/poll'
 import { hasApiCode, ApiCode } from '@/lib/error-action'
 import CodeEditor from '@/components/CodeEditor.vue'
 import type { ProblemDetail, ProblemNavigation, SampleCase } from '@/types/api'
@@ -24,7 +19,7 @@ const DEFAULT_SOURCE = `public class Main {
 }
 `
 // 后端公开详情不返回 environmentId；提交 DTO 需要一个非空环境标识。
-const JAVA_ENVIRONMENT_ID = 'java21'
+const JAVA_ENVIRONMENT_ID = 'java21-temurin-21.0.11'
 
 const route = useRoute()
 const router = useRouter()
@@ -153,9 +148,9 @@ async function loadProblem() {
   notice.value = ''
   try {
     const id = String(route.params.id)
-    problem.value = await getProblem(id)
+    problem.value = auth.identity ? await getPersonalProblem(id) : await getProblem(id)
     try {
-      navigation.value = await getNavigation(id)
+      navigation.value = auth.identity ? await getPersonalNavigation(id) : await getNavigation(id)
     } catch {
       navigation.value = null
     }
@@ -270,12 +265,10 @@ async function doSubmit() {
   resultKind.value = 'submit'
   try {
     // 严格 7 字段 DTO：sourceCode + scenario，没有 context/userId。
-    // 注意：公开详情只暴露 versionNo（number），不暴露内部 versionId（long）。
-    // 后端 SubmissionService 当前不校验 readVersionId，这里暂以 versionNo 作为阅读版本标识；
-    // 若后端要求真实 versionId，需要它在 PublicProblem 中暴露该字段后再对齐。
+    // readVersionId 必须是当前被判题材料绑定的真实版本 ID，不是展示用 versionNo。
     const receipt = await submitSolution({
       problemId: problem.value.id,
-      readVersionId: String(problem.value.versionNo),
+      readVersionId: problem.value.versionId,
       language: 'JAVA_21',
       environmentId: JAVA_ENVIRONMENT_ID,
       sourceCode: source.value,
@@ -328,6 +321,30 @@ onBeforeUnmount(() => {
         <div>
           <h1>{{ problem.problemNo }}. {{ problem.title }}</h1>
           <span class="meta">发布版本 {{ problem.versionNo }}</span>
+          <el-tag
+            v-if="problem.practiceStatus === 'PASSED'"
+            type="success"
+            size="small"
+            class="meta-tag"
+          >
+            已通过
+          </el-tag>
+          <el-tag
+            v-else-if="problem.practiceStatus === 'ATTEMPTED'"
+            type="warning"
+            size="small"
+            class="meta-tag"
+          >
+            已尝试（未 AC）
+          </el-tag>
+          <el-tag
+            v-else-if="problem.practiceStatus === 'UNTRIED'"
+            type="info"
+            size="small"
+            class="meta-tag"
+          >
+            未尝试
+          </el-tag>
         </div>
         <div class="nav-buttons">
           <el-button :disabled="!navigation?.previous" @click="goProblem(navigation?.previous?.id)"
@@ -366,9 +383,10 @@ onBeforeUnmount(() => {
             </div>
             <p v-if="!pairedSamples.length" class="meta">本题暂无公开样例。</p>
             <p class="meta">
-              语言：{{ problem.language }}　CPU 时限：{{ problem.timeLimitCpuMs ?? '—' }} ms　内存：{{
-                problem.memoryLimitMiB ?? '—'
+              语言：{{ problem.language }}　CPU 时限：{{
+                problem.timeLimitCpuMs ?? '—'
               }}
+              ms　内存：{{ problem.memoryLimitMiB ?? '—' }}
               MiB
             </p>
           </el-card>
@@ -417,7 +435,8 @@ onBeforeUnmount(() => {
               title="提交已受理，正在等待判题结果。自动查询有限次后已停止，可手动刷新查看；等待中的提交不会被标记为通过或失败。"
             />
             <template v-if="resultKind === 'run' && resultDetail">
-              <p>自定义输入输出：<pre>{{ String((resultDetail as { stdout?: string }).stdout ?? '—') }}</pre></p>
+              <p>自定义输入输出：</p>
+              <pre>{{ String((resultDetail as { stdout?: string }).stdout ?? '—') }}</pre>
             </template>
             <el-button
               v-if="resultKind === 'submit'"
@@ -426,11 +445,7 @@ onBeforeUnmount(() => {
               @click="router.push(`/submissions/${result.id}`)"
               >查看详情</el-button
             >
-            <el-button
-              v-else
-              link
-              type="primary"
-              @click="router.push(`/runs/${result.id}`)"
+            <el-button v-else link type="primary" @click="router.push(`/runs/${result.id}`)"
               >查看运行详情</el-button
             >
           </el-card>
@@ -499,5 +514,9 @@ onBeforeUnmount(() => {
 .meta {
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+.meta-tag {
+  margin-left: 8px;
+  vertical-align: middle;
 }
 </style>

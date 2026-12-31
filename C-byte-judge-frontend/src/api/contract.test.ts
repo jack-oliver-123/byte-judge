@@ -20,19 +20,23 @@ describe('request bodies match Charlie strict DTOs', () => {
     return JSON.parse(String(init.body)) as Record<string, unknown>
   }
 
-  it('GET /users/me/profile, POST /users/me/profile with only nickname+bio', async () => {
+  it('GET /users/me/profile, POST /users/me/profile with only nickname+bio+phone', async () => {
     // GET needs no CSRF: first response is the profile.
     vi.mocked(fetch)
-      .mockResolvedValueOnce(new Response(JSON.stringify(envelope({ nickname: null, bio: null }))))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(envelope({ nickname: null, bio: null, phone: null }))),
+      )
       .mockResolvedValueOnce(new Response(JSON.stringify(envelope({ headerName: 'X-CSRF', token: 't' }))))
-      .mockResolvedValueOnce(new Response(JSON.stringify(envelope({ nickname: '我', bio: null }))))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(envelope({ nickname: '我', bio: null, phone: null }))),
+      )
 
     await getProfile()
     expect(vi.mocked(fetch).mock.calls[0]![0]).toBe('/api/v1/users/me/profile')
 
-    await updateProfile({ nickname: '我', bio: null })
+    await updateProfile({ nickname: '我', bio: null, phone: null })
     expect(vi.mocked(fetch).mock.calls[2]![0]).toBe('/api/v1/users/me/profile')
-    expect(lastBody()).toEqual({ nickname: '我', bio: null })
+    expect(lastBody()).toEqual({ nickname: '我', bio: null, phone: null })
   })
 
   it('POST /users/me/password with confirmation field, not confirmPassword', async () => {

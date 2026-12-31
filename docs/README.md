@@ -47,6 +47,9 @@ C 端目录沿用已有名称 `fontend-C`。跨端共享的功能规格保存在
 - [规格 004：测试数据发布校验（状态模型与失效规则）](specs/004-publish-validation.md)
 - [规格 005：B 端普通用户管理](specs/005-admin-user-management.md)
 - [规格 006：题目发布闸门、不可变版本与下架](specs/006-problem-publication.md)
+- [规格 007：本人练习状态、提交历史筛选与历史题面快照](specs/007-practice-history.md)
+- [规格 008：我的消息](specs/008-my-messages.md)
+- [规格 009：竞赛全链路（报名、答题、正式榜、结算与消息）](specs/009-contests.md)
 
 ## 前端文档索引
 
@@ -56,4 +59,4 @@ C 端目录沿用已有名称 `fontend-C`。跨端共享的功能规格保存在
 - [B 端第二版白色与淡青色原型](frontend-B/prototypes-v2/README.md)
 - [B 端纸墨松绿视觉原型](frontend-B/prototypes-pine/README.md)
 
-C 端尚无独立专题文档，对应目录暂以 `.gitkeep` 保留。
+- [C 端用户侧闭环验收记录](fontend-C/c-side-loop-verification.md)

@@ -2,10 +2,14 @@ package com.jack.bytejudge.user.config;
 
 import com.baomidou.mybatisplus.autoconfigure.ConfigurationCustomizer;
 import com.jack.bytejudge.user.account.application.AdministratorCreator;
+import com.jack.bytejudge.user.account.application.UserRegistrar;
 import com.jack.bytejudge.user.account.application.port.PasswordHasher;
 import com.jack.bytejudge.user.account.domain.repository.AdminAccountRepository;
+import com.jack.bytejudge.user.account.domain.repository.UserAccountRepository;
 import com.jack.bytejudge.user.account.infrastructure.persistence.mapper.AdminAccountMapper;
+import com.jack.bytejudge.user.account.infrastructure.persistence.mapper.UserCreationMapper;
 import com.jack.bytejudge.user.account.infrastructure.persistence.repository.MybatisAdminAccountRepository;
+import com.jack.bytejudge.user.account.infrastructure.persistence.repository.MybatisUserAccountRepository;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -39,6 +43,16 @@ public class AccountConfiguration {
     @Bean
     AdminAccountRepository adminAccountRepository(AdminAccountMapper mapper) {
         return new MybatisAdminAccountRepository(mapper);
+    }
+
+    @Bean
+    UserAccountRepository userAccountRepository(UserCreationMapper mapper) {
+        return new MybatisUserAccountRepository(mapper);
+    }
+
+    @Bean
+    UserRegistrar userRegistrar(UserAccountRepository accounts, PasswordHasher passwords) {
+        return new UserRegistrar(accounts, passwords);
     }
 
     @Bean

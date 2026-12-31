@@ -3,18 +3,25 @@ package com.jack.bytejudge.user.auth.interfaces.http;
 import com.jack.bytejudge.common.core.response.ApiResponse;
 import com.jack.bytejudge.common.core.security.SessionIdentity;
 import com.jack.bytejudge.common.web.RequestLogFilter;
+import com.jack.bytejudge.user.account.application.UserRegistrar;
+import com.jack.bytejudge.user.account.domain.AccountConflictException;
+import com.jack.bytejudge.user.account.domain.AccountRules;
 import com.jack.bytejudge.user.auth.application.port.AuthAudit;
 import com.jack.bytejudge.user.auth.application.port.SessionRevocation;
 import com.jack.bytejudge.user.auth.domain.AlreadyAuthenticatedException;
 import com.jack.bytejudge.user.auth.domain.NotAuthenticatedException;
+import com.jack.bytejudge.user.auth.domain.RegisterRateLimitedException;
 import com.jack.bytejudge.user.auth.domain.model.AuthAuditEntry;
 import com.jack.bytejudge.user.auth.domain.model.AuthEvent;
 import com.jack.bytejudge.user.auth.domain.model.AuthOutcome;
 import com.jack.bytejudge.user.auth.interfaces.http.dto.LoginRequest;
+import com.jack.bytejudge.user.auth.interfaces.http.dto.RegisterRequest;
+import com.jack.bytejudge.user.auth.application.port.LoginAttemptLimiter;
 import com.jack.bytejudge.user.auth.interfaces.http.vo.CsrfTokenView;
 import com.jack.bytejudge.user.auth.interfaces.http.vo.IdentityView;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -43,6 +50,8 @@ public class AuthController {
     private final AuthAudit audit;
     private final SessionRevocation revocations;
     private final ClientAddressResolver clientAddressResolver;
+    private final UserRegistrar registrar;
+    private final LoginAttemptLimiter registerAttempts;
     private final ChangeSessionIdAuthenticationStrategy sessionRotation = new ChangeSessionIdAuthenticationStrategy();
     private final CsrfAuthenticationStrategy csrfRotation;
     private final CsrfLogoutHandler csrfLogout;
@@ -50,12 +59,16 @@ public class AuthController {
 
     public AuthController(AuthenticationManager authenticator, CsrfTokenRepository csrfTokenRepository,
                           SecurityContextRepository securityContextRepository, AuthAudit audit,
-                          SessionRevocation revocations, ClientAddressResolver clientAddressResolver) {
+                          SessionRevocation revocations, ClientAddressResolver clientAddressResolver,
+                          UserRegistrar registrar,
+                          @Qualifier("registerAttemptLimiter") LoginAttemptLimiter registerAttempts) {
         this.authenticator = authenticator;
         this.securityContextRepository = securityContextRepository;
         this.audit = audit;
         this.revocations = revocations;
         this.clientAddressResolver = clientAddressResolver;
+        this.registrar = registrar;
+        this.registerAttempts = registerAttempts;
         this.csrfRotation = new CsrfAuthenticationStrategy(csrfTokenRepository);
         this.csrfRotation.setRequestHandler(new CsrfTokenRequestAttributeHandler());
         this.csrfLogout = new CsrfLogoutHandler(csrfTokenRepository);
@@ -64,6 +77,30 @@ public class AuthController {
     @GetMapping("/api/v1/auth/csrf")
     ApiResponse<CsrfTokenView> csrf(CsrfToken token, HttpServletRequest request) {
         return ApiResponse.success(CsrfTokenView.of(token), RequestLogFilter.requestId(request));
+    }
+
+    @PostMapping(value = "/api/v1/auth/register", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ApiResponse<Void> register(@RequestBody byte[] rawBody, HttpServletRequest request) {
+        RegisterRequest body = RegisterRequest.parse(rawBody);
+        String requestId = RequestLogFilter.requestId(request);
+        String account = AccountRules.validateAccount(body.account());
+        String source = clientAddressResolver.resolve(request);
+        registerAttempts.blockedFor(account, source).ifPresent(retryAfter -> {
+            throw new RegisterRateLimitedException(retryAfter);
+        });
+        try {
+            registrar.register(account, body.password().toCharArray(), body.confirmation().toCharArray());
+        } catch (AccountConflictException conflict) {
+            registerAttempts.recordFailure(account, source).ifPresent(retryAfter -> {
+                throw new RegisterRateLimitedException(retryAfter);
+            });
+            audit.record(new AuthAuditEntry(AuthEvent.REGISTER, AuthOutcome.REJECTED,
+                    null, account, "CONFLICT", requestId));
+            throw conflict;
+        }
+        audit.record(new AuthAuditEntry(AuthEvent.REGISTER, AuthOutcome.SUCCESS,
+                null, account, null, requestId));
+        return ApiResponse.success(null, requestId);
     }
 
     @PostMapping(value = "/api/v1/auth/login", consumes = MediaType.APPLICATION_JSON_VALUE)

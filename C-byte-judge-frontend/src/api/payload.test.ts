@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  isHistoricalProblem,
   isProblemDetail,
   isProblemNavigation,
   isProblemPage,
@@ -13,6 +14,7 @@ import {
 
 const summary = {
   id: '1',
+  versionId: '500',
   problemNo: 1,
   versionNo: 7,
   title: 'A+B',
@@ -20,17 +22,45 @@ const summary = {
   tags: null,
 }
 
+const record = {
+  id: '1',
+  problemId: '2',
+  readVersionId: '7',
+  environmentId: 'java21',
+  language: 'JAVA_21',
+  sourceCode: 'class Main {}',
+  scenario: 'PRACTICE',
+  status: 'WAITING',
+  effectiveVerdict: null,
+  contestId: null,
+  verifiedVersionId: null,
+  createdAt: '2026-01-01T00:00:00Z',
+}
+
 describe('payload guards — backend source of truth', () => {
-  it('accepts GET /users/me/profile {nickname,bio} and rejects old identity/phone shape', () => {
-    expect(isUserProfile({ nickname: null, bio: null })).toBe(true)
-    expect(isUserProfile({ nickname: '我', bio: '简介' })).toBe(true)
+  it('accepts GET /users/me/profile {nickname,bio,phone} and rejects missing or identity fields', () => {
+    expect(isUserProfile({ nickname: null, bio: null, phone: null })).toBe(true)
+    expect(isUserProfile({ nickname: '我', bio: '简介', phone: '+8613800138000' })).toBe(true)
+    expect(isUserProfile({ nickname: null, bio: null })).toBe(false) // missing phone
     expect(isUserProfile({ nickname: null })).toBe(false) // missing bio
     expect(isUserProfile({ bio: null })).toBe(false) // missing nickname
     expect(isUserProfile({ account: 'user', role: 'user' })).toBe(false)
   })
 
-  it('accepts PublicProblemService page and detail with versionNo + {kind,caseOrder,content}', () => {
+  it('accepts public and personal catalogue projections and rejects mixed privacy', () => {
     expect(isProblemPage({ items: [summary], total: 1, pageNum: 1, pageSize: 10 })).toBe(true)
+    expect(
+      isProblemPage(
+        { items: [{ ...summary, practiceStatus: 'PASSED' }], total: 1, pageNum: 1, pageSize: 10 },
+        true,
+      ),
+    ).toBe(true)
+    expect(
+      isProblemPage(
+        { items: [{ ...summary, practiceStatus: 'PASSED' }], total: 1, pageNum: 1, pageSize: 10 },
+        false,
+      ),
+    ).toBe(false)
     expect(
       isProblemDetail({
         ...summary,
@@ -47,9 +77,21 @@ describe('payload guards — backend source of truth', () => {
         ],
       }),
     ).toBe(true)
-    // Old briefing field names must be rejected.
-    expect(isProblemDetail({ ...summary, versionId: '7', statement: 'x' })).toBe(false)
+    expect(isProblemDetail({ ...summary, programBase64: 'x', statement: 'x' })).toBe(false)
     expect(isProblemDetail({ ...summary, samples: [{ input: '1', output: '2' }] })).toBe(false)
+    expect(
+      isHistoricalProblem({
+        ...summary,
+        statement: '历史题面',
+        inputDescription: '输入',
+        outputDescription: '输出',
+        timeLimitCpuMs: 1000,
+        timeLimitWallMs: 2000,
+        memoryLimitMiB: 256,
+        language: 'JAVA_21',
+        samples: [],
+      }),
+    ).toBe(true)
   })
 
   it('accepts navigation {previous,next} and rejects {prev,next}', () => {
@@ -58,25 +100,22 @@ describe('payload guards — backend source of truth', () => {
   })
 
   it('accepts SubmissionRecord and rejects old briefing fields', () => {
-    const record = {
-      id: '1',
-      problemId: '2',
-      readVersionId: '7',
-      environmentId: 'java21',
-      language: 'JAVA_21',
-      sourceCode: 'class Main {}',
-      scenario: 'PRACTICE',
-      status: 'WAITING',
-      effectiveVerdict: null,
-      createdAt: '2026-01-01T00:00:00Z',
-    }
+    expect(isSubmissionPage({ items: [record], total: 1, pageNum: 1, pageSize: 10 })).toBe(true)
     expect(
-      isSubmissionPage({ items: [record], total: 1, pageNum: 1, pageSize: 10 }),
+      isSubmissionDetail({
+        ...record,
+        rounds: [
+          {
+            id: '1',
+            submissionId: '1',
+            roundNo: 1,
+            status: 'WAITING',
+            verdict: null,
+            diagnostics: null,
+          },
+        ],
+      }),
     ).toBe(true)
-    expect(
-      isSubmissionDetail({ ...record, rounds: [{ id: '1', submissionId: '1', roundNo: 1, status: 'WAITING', verdict: null, diagnostics: null }] }),
-    ).toBe(true)
-    // Old briefing field name `source` cannot substitute for required `sourceCode`.
     const { sourceCode: _removed, ...withoutSource } = record
     expect(isSubmissionDetail({ ...withoutSource, source: 'x', rounds: [] })).toBe(false)
     expect(isSubmissionDetail({ ...record, status: 'QUEUED', rounds: [] })).toBe(false)
@@ -102,8 +141,8 @@ describe('payload guards — backend source of truth', () => {
 
   it('accepts a completed RUN verdict but rejects submission verdicts on RUN', () => {
     const base = {
-      id: 3,
-      problemId: 2,
+      id: '3',
+      problemId: '2',
       sourceCode: 'class Main {}',
       customInput: '1 2',
       stdout: 'ok',
@@ -119,51 +158,41 @@ describe('payload guards — backend source of truth', () => {
   })
 
   it('rejects FAILED submission status not allowed by the DB constraint', () => {
-    const record = {
-      id: 1,
-      problemId: 2,
-      readVersionId: 7,
-      environmentId: 'java21',
-      language: 'JAVA_21',
-      sourceCode: 'x',
-      scenario: 'PRACTICE',
-      status: 'FAILED',
-      effectiveVerdict: null,
-      createdAt: 't',
-    }
-    expect(isSubmissionPage({ items: [record], total: 1, pageNum: 1, pageSize: 10 })).toBe(false)
+    expect(
+      isSubmissionPage({
+        items: [{ ...record, status: 'FAILED' }],
+        total: 1,
+        pageNum: 1,
+        pageSize: 10,
+      }),
+    ).toBe(false)
   })
 
   it('accepts Statistics {submissions,accepted,passedProblems,passedProblemIds}', () => {
     expect(
       isStatistics({ submissions: 3, accepted: 1, passedProblems: 1, passedProblemIds: ['2'] }),
     ).toBe(true)
-    expect(
-      isStatistics({ submissionCount: 3, acceptedCount: 1, solvedProblemCount: 1 }),
-    ).toBe(false)
+    expect(isStatistics({ submissionCount: 3, acceptedCount: 1, solvedProblemCount: 1 })).toBe(
+      false,
+    )
   })
 
-  it('accepts numeric Java long ids in submission/run/statistics records', () => {
-    const numeric = {
-      id: 1,
-      problemId: 2,
-      readVersionId: 7,
-      environmentId: 'java21',
-      language: 'JAVA_21',
-      sourceCode: 'class Main {}',
-      scenario: 'PRACTICE',
-      status: 'WAITING',
-      effectiveVerdict: null,
-      createdAt: '2026-01-01T00:00:00Z',
-    }
-    expect(isSubmissionPage({ items: [numeric], total: 1, pageNum: 1, pageSize: 10 })).toBe(true)
+  it('rejects unsafe numeric Java long ids in JSON responses', () => {
+    expect(
+      isSubmissionPage({
+        items: [{ ...record, id: 9007199254740991 }],
+        total: 1,
+        pageNum: 1,
+        pageSize: 10,
+      }),
+    ).toBe(false)
     expect(
       isStatistics({ submissions: 1, accepted: 0, passedProblems: 0, passedProblemIds: [2] }),
-    ).toBe(true)
+    ).toBe(false)
     expect(
       isRunResult({
         id: 3,
-        problemId: 2,
+        problemId: '2',
         sourceCode: 'x',
         customInput: '',
         status: 'WAITING',
@@ -174,7 +203,7 @@ describe('payload guards — backend source of truth', () => {
         stderrTruncated: false,
         createdAt: 't',
       }),
-    ).toBe(true)
+    ).toBe(false)
   })
 
   it('serializes only defined query parameters (tags plural)', () => {

@@ -15,16 +15,20 @@ class SelfProfileJsonTest {
     }
 
     @Test
-    void profileBodiesAcceptOnlyTheTwoOwnedFields() {
-        var request = UpdateProfileRequest.parse(body("{\"nickname\":\"n\",\"bio\":null}"));
+    void profileBodiesAcceptOnlyTheThreeOwnedFields() {
+        var request = UpdateProfileRequest.parse(body("{\"nickname\":\"n\",\"bio\":null,\"phone\":null}"));
         assertThat(request.nickname()).isEqualTo("n");
         assertThat(request.bio()).isNull();
+        assertThat(request.phone()).isNull();
+        var withPhone = UpdateProfileRequest.parse(body("{\"nickname\":\"n\",\"bio\":null,\"phone\":\" 13800138000 \"}"));
+        assertThat(withPhone.phone()).isEqualTo(" 13800138000 ");
         for (String json : new String[]{
-                "{\"nickname\":\"n\",\"bio\":null,\"role\":\"admin\"}",
-                "{\"nickname\":\"n\",\"bio\":null,\"userId\":\"2\"}",
-                "{\"nickname\":1,\"bio\":null}",
-                "{\"nickname\":\"n\"} {}",
-                "{\"nickname\":null,\"bio\":null}"}) {
+                "{\"nickname\":\"n\",\"bio\":null,\"phone\":null,\"role\":\"admin\"}",
+                "{\"nickname\":\"n\",\"bio\":null,\"phone\":null,\"userId\":\"2\"}",
+                "{\"nickname\":1,\"bio\":null,\"phone\":null}",
+                "{\"nickname\":\"n\",\"bio\":null,\"phone\":null} {}",
+                "{\"nickname\":\"n\",\"bio\":null,\"phone\":123}",
+                "{\"nickname\":null,\"bio\":null,\"phone\":null}"}) {
             assertThatThrownBy(() -> UpdateProfileRequest.parse(body(json)))
                     .as(json).isInstanceOf(InvalidRequestException.class);
         }

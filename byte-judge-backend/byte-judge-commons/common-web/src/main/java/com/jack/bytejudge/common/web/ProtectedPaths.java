@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 
 /**
  * Classifies protected browser paths the same way Spring MVC routes them. The raw request URI can
@@ -11,12 +12,22 @@ import java.nio.charset.StandardCharsets;
  * decoded path; otherwise a stale session could skip live identity revalidation.
  */
 public final class ProtectedPaths {
+    private static final Pattern CONTEST_PROTECTED = Pattern.compile(
+            "^/api/v1/contests/[0-9]+/(register|problems|runs|submissions|my-result)(/.*)?$");
+
     private ProtectedPaths() { }
 
     public static boolean isProtected(String path) {
-        return path.equals("/api/v1/users/me") || path.startsWith("/api/v1/users/me/")
+        return atOrBelow(path, "/api/v1/users/me")
+                || atOrBelow(path, "/api/v1/submissions")
+                || atOrBelow(path, "/api/v1/runs")
                 || path.startsWith("/api/v1/admin/")
-                || path.startsWith("/api/v1/me/");
+                || path.startsWith("/api/v1/me/")
+                || CONTEST_PROTECTED.matcher(path).matches();
+    }
+
+    private static boolean atOrBelow(String path, String root) {
+        return path.equals(root) || path.startsWith(root + "/");
     }
 
     public static boolean isAdministrative(String path) {

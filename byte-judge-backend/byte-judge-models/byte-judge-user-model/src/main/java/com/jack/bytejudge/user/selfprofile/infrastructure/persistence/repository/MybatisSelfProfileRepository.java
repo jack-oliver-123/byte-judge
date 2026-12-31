@@ -16,7 +16,8 @@ public final class MybatisSelfProfileRepository implements SelfProfileRepository
     @Override
     public Optional<ProfileRow> find(long userId) {
         return Optional.ofNullable(mapper.find(userId)).map(row -> new ProfileRow(row.id(), row.account(),
-                row.role(), row.status(), row.authEpoch(), row.passwordHash(), row.nickname(), row.bio()));
+                row.role(), row.status(), row.authEpoch(), row.passwordHash(), row.nickname(), row.bio(),
+                row.phone()));
     }
 
     @Override
@@ -25,7 +26,7 @@ public final class MybatisSelfProfileRepository implements SelfProfileRepository
     }
 
     @Override
-    public boolean updateProfile(long userId, String nickname, String bio) {
-        return mapper.updateProfile(userId, nickname, bio) == 1;
+    public boolean updateProfile(long userId, String nickname, String bio, String phone, String phoneDigits) {
+        return mapper.updateProfile(userId, nickname, bio, phone, phoneDigits) == 1;
     }
 }

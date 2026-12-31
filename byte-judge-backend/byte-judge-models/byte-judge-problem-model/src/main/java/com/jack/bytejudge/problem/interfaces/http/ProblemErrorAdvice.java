@@ -7,6 +7,8 @@ import com.jack.bytejudge.common.web.RequestLogFilter;
 import com.jack.bytejudge.problem.executionmaterial.interfaces.http.ExecutionMaterialController.MaterialAccessDeniedException;
 import com.jack.bytejudge.problem.executionmaterial.interfaces.http.ExecutionMaterialController.MaterialNotFoundException;
 import com.jack.bytejudge.problem.access.domain.ProblemNotAccessibleException;
+import com.jack.bytejudge.problem.access.domain.PracticeStatusUnavailableException;
+import com.jack.bytejudge.problem.access.interfaces.http.historical.HistoricalProblemController.HistoricalAccessDeniedException;
 import com.jack.bytejudge.problem.admin.application.DraftVersionConflictException;
 import com.jack.bytejudge.problem.admin.domain.AdminIdentityRequiredException;
 import com.jack.bytejudge.problem.admin.domain.DraftValidationException;
@@ -91,6 +93,18 @@ public final class ProblemErrorAdvice extends CommonErrorAdvice {
     ResponseEntity<ApiResponse<Void>> inaccessibleProblem(HttpServletRequest request,
                                                            ProblemNotAccessibleException failure) {
         return respond(ApiError.NOT_FOUND, request, failure);
+    }
+
+    @ExceptionHandler(PracticeStatusUnavailableException.class)
+    ResponseEntity<ApiResponse<Void>> practiceStatusUnavailable(HttpServletRequest request,
+                                                                PracticeStatusUnavailableException failure) {
+        return respond(ApiError.SYSTEM_UNAVAILABLE, request, failure);
+    }
+
+    @ExceptionHandler(HistoricalAccessDeniedException.class)
+    ResponseEntity<ApiResponse<Void>> historicalDenied(HttpServletRequest request,
+                                                       HistoricalAccessDeniedException failure) {
+        return respond(ApiError.ACCESS_DENIED, request, failure);
     }
 
     @ExceptionHandler(ProblemNotDeletableException.class)

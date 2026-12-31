@@ -4,30 +4,47 @@ import com.jack.bytejudge.submission.submission.application.port.ExecutionMateri
 import com.jack.bytejudge.submission.submission.application.port.JudgeSubmissionClient;
 import com.jack.bytejudge.submission.submission.application.port.ProblemMaterialClient;
 import com.jack.bytejudge.submission.submission.application.port.SubmissionRepository;
+import com.jack.bytejudge.submission.submission.domain.VersionConflictException;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** A formal submission reaches a real verdict through material -> judge -> write-back. */
+/** A formal submission reaches a real verdict only through its verified frozen material. */
 class SubmissionExecutorTest {
 
     @Test
-    void acceptedSubmissionGetsEffectiveVerdictAndOneRound() {
+    void acceptedSubmissionBindsTheVerifiedVersionAndGetsAnEffectiveVerdict() {
         var repo = new FakeRepo();
         var material = new FakeMaterial();
         var judge = new FakeJudge(new JudgeSubmissionClient.Verdict("FAILED", "WA", null));
         var executor = new SubmissionExecutor(repo, material, judge);
 
-        assertThat(executor.execute(7L, 1000L, "class Main {}")).isTrue();
+        assertThat(executor.execute(7L, 1000L, 500L, "JAVA_21", "java21-test", "class Main {}")).isTrue();
 
         assertThat(material.calls).containsExactly(1000L);
+        assertThat(repo.boundVersion).isEqualTo(500L);
         assertThat(judge.calls).hasSize(1);
         assertThat(judge.calls.getFirst().submissionId()).isEqualTo(7L);
         assertThat(judge.calls.getFirst().problemId()).isEqualTo(1000L);
         assertThat(repo.verdict).isEqualTo("WA");
         assertThat(repo.rounds).isEqualTo(1);
+    }
+
+    @Test
+    void staleReadingVersionIsRejectedWithoutJudgingOrBinding() {
+        var repo = new FakeRepo();
+        var material = new FakeMaterial();
+        var judge = new FakeJudge(new JudgeSubmissionClient.Verdict("PASSED", "AC", null));
+        var executor = new SubmissionExecutor(repo, material, judge);
+
+        assertThatThrownBy(() -> executor.execute(7L, 1000L, 3L, "JAVA_21", "java21-test", "class Main {}"))
+                .isInstanceOf(VersionConflictException.class);
+        assertThat(judge.calls).isEmpty();
+        assertThat(repo.boundVersion).isNull();
     }
 
     @Test
@@ -37,8 +54,8 @@ class SubmissionExecutorTest {
         var judge = new FakeJudge(new JudgeSubmissionClient.Verdict("FAILED", "WA", null));
         var executor = new SubmissionExecutor(repo, material, judge);
 
-        executor.execute(7L, 1000L, "class Main {}");
-        assertThat(executor.execute(7L, 1000L, "class Main {}")).isFalse();
+        assertThat(executor.execute(7L, 1000L, 500L, "JAVA_21", "java21-test", "class Main {}")).isTrue();
+        assertThat(executor.execute(7L, 1000L, 500L, "JAVA_21", "java21-test", "class Main {}")).isFalse();
 
         assertThat(judge.calls).hasSize(1);
         assertThat(repo.rounds).isEqualTo(1);
@@ -53,7 +70,7 @@ class SubmissionExecutorTest {
         });
 
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                () -> executor.execute(7L, 1000L, "class Main {}"));
+                () -> executor.execute(7L, 1000L, 500L, "JAVA_21", "java21-test", "class Main {}"));
         assertThat(repo.verdict).isNull();
         assertThat(repo.rounds).isZero();
     }
@@ -94,13 +111,15 @@ class SubmissionExecutorTest {
 
     private static final class FakeRepo implements SubmissionRepository {
         String verdict;
+        Long boundVersion;
         int rounds;
 
         @Override public java.util.Optional<Long> findByRequestKey(long u, String k) { return java.util.Optional.empty(); }
         @Override public long insert(SubmissionRecord r) { return 0; }
+        @Override public boolean bindExecution(long id, long v, String e, Long c) { boundVersion = v; return true; }
         @Override public java.util.Optional<SubmissionRecord> findOwned(long u, long id) { return java.util.Optional.empty(); }
-        @Override public List<SubmissionRecord> findPage(long u, long p, String v, long o, int l) { return List.of(); }
-        @Override public long count(long u, long p, String v) { return 0; }
+        @Override public List<SubmissionRecord> findPage(long u, HistoryFilters f, long o, int l) { return List.of(); }
+        @Override public long count(long u, HistoryFilters f) { return 0; }
         @Override public Aggregate aggregate(long u) { return new Aggregate(0, 0, List.of()); }
         @Override public List<RoundRecord> findRounds(long u, long id) { return List.of(); }
         @Override public boolean complete(long id, String v, String d) { verdict = v; rounds++; return true; }

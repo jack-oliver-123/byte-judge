@@ -38,6 +38,16 @@ class SubmissionControllerTest {
     void clear() { SecurityContextHolder.clearContext(); }
 
     @Test
+    void invalidHistoryFiltersCannotSilentlyBroadenTheQuery() throws Exception {
+        signIn(7L);
+        for (String param : List.of("language=CPP", "status=DONE", "scenario=RUN", "contestId=0",
+                "problemId=-1", "verdict=BAD", "from=yesterday", "from=2026-01-02T00:00:00Z&to=2026-01-02T00:00:00Z")) {
+            mvc.perform(get("/api/v1/submissions?" + param))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(40000));
+        }
+    }
+
+    @Test
     void acceptedSubmissionReturnsDecimalStringId() throws Exception {
         signIn(7L);
         when(service.accept(7L, 1000L, 3L, "JAVA_21", "env", "code", "key", "PRACTICE")).thenReturn(42L);
@@ -64,13 +74,15 @@ class SubmissionControllerTest {
     @Test
     void historyIsOwnershipScopedByPrincipal() throws Exception {
         signIn(7L);
-        when(service.history(7L, 0L, null, 1, 20))
-                .thenReturn(new SubmissionService.SubmissionPage(List.of(), 0L, 1, 20));
+        var filters = com.jack.bytejudge.submission.submission.application.HistoryFilters.parse(
+                null, null, null, null, null, null, null, null);
+        when(service.history(7L, filters, 1, 20))
+                .thenReturn(new SubmissionService.SubmissionPage(List.of(), 0, 1, 20));
 
         mvc.perform(get("/api/v1/submissions"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(0));
-        verify(service).history(7L, 0L, null, 1, 20);
+        verify(service).history(7L, filters, 1, 20);
     }
 
     @Test

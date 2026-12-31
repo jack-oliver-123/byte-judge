@@ -22,6 +22,11 @@ public final class MybatisPublicProblemRepository implements PublicProblemReposi
     }
 
     @Override
+    public List<PublishedRow> findAll(List<String> keywords, String difficulty, List<String> tags) {
+        return mapper.findAll(keywords, difficulty, tags).stream().map(this::toRow).toList();
+    }
+
+    @Override
     public long count(List<String> keywords, String difficulty, List<String> tags) {
         return mapper.count(keywords, difficulty, tags);
     }
@@ -42,7 +47,7 @@ public final class MybatisPublicProblemRepository implements PublicProblemReposi
     }
 
     private PublishedRow toRow(PublicProblemRow row) {
-        return new PublishedRow(row.problemId(), row.problemNo(), row.versionNo(), row.title(),
+        return new PublishedRow(row.problemId(), row.versionId(), row.problemNo(), row.versionNo(), row.title(),
                 row.difficulty(), row.tagList());
     }
 }

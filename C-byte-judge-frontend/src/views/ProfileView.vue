@@ -23,7 +23,7 @@ const loading = ref(false)
 const savingProfile = ref(false)
 const savingPassword = ref(false)
 const notice = ref('')
-const form = reactive({ nickname: '', bio: '' })
+const form = reactive({ nickname: '', bio: '', phone: '' })
 // 后端字段叫 confirmation；本地仍显示“确认新密码”。
 const passwordForm = reactive({ oldPassword: '', newPassword: '', confirmation: '' })
 
@@ -33,6 +33,7 @@ async function load() {
     profile.value = await getProfile()
     form.nickname = profile.value.nickname ?? ''
     form.bio = profile.value.bio ?? ''
+    form.phone = profile.value.phone ?? ''
   } catch (error) {
     notice.value = profileError(error)
   } finally {
@@ -50,13 +51,20 @@ async function saveProfile() {
     notice.value = '简介最多 500 个字符。'
     return
   }
+  const phone = form.phone.trim()
+  if (phone && !/^\+?[0-9]{7,15}$/.test(phone)) {
+    notice.value = '联系手机号需为 7–15 位数字，可有一个前置 +。'
+    return
+  }
   savingProfile.value = true
   notice.value = ''
   try {
     profile.value = await updateProfile({
       nickname: form.nickname.trim(),
       bio: form.bio || null,
+      phone: phone || null,
     })
+    form.phone = profile.value.phone ?? ''
     ElMessage.success('资料已保存')
   } catch (error) {
     notice.value = profileError(error)
@@ -109,6 +117,9 @@ onMounted(load)
         </el-form-item>
         <el-form-item label="简介">
           <el-input v-model="form.bio" type="textarea" :rows="3" maxlength="500" />
+        </el-form-item>
+        <el-form-item label="联系手机号">
+          <el-input v-model="form.phone" placeholder="选填，留空则清空" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" native-type="submit" :loading="savingProfile"

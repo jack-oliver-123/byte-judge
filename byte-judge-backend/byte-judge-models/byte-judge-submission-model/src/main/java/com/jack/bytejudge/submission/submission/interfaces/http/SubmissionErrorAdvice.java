@@ -8,6 +8,9 @@ import com.jack.bytejudge.submission.submission.domain.InvalidSubmissionExceptio
 import com.jack.bytejudge.submission.submission.domain.RequestKeyConflictException;
 import com.jack.bytejudge.submission.submission.domain.SubmissionAuthenticationException;
 import com.jack.bytejudge.submission.submission.domain.SubmissionNotFoundException;
+import com.jack.bytejudge.submission.submission.domain.VersionConflictException;
+import com.jack.bytejudge.submission.submission.history.interfaces.http.PracticeStatusController.PracticeStatusAccessDeniedException;
+import com.jack.bytejudge.submission.submission.history.interfaces.http.PracticeStatusController.PracticeStatusUnavailableException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -36,9 +39,34 @@ public final class SubmissionErrorAdvice extends CommonErrorAdvice {
     }
 
     /** Same requestKey with a different payload is a business conflict, not a server fault. */
-    @ExceptionHandler(RequestKeyConflictException.class)
-    ResponseEntity<ApiResponse<Void>> conflict(HttpServletRequest request,
-                                               RequestKeyConflictException failure) {
+    @ExceptionHandler({RequestKeyConflictException.class, VersionConflictException.class})
+    ResponseEntity<ApiResponse<Void>> conflict(HttpServletRequest request, RuntimeException failure) {
         return respond(ApiError.VERSION_CONFLICT, request, failure);
+    }
+
+    @ExceptionHandler(PracticeStatusAccessDeniedException.class)
+    ResponseEntity<ApiResponse<Void>> internalDenied(HttpServletRequest request,
+                                                     PracticeStatusAccessDeniedException failure) {
+        return respond(ApiError.ACCESS_DENIED, request, failure);
+    }
+
+    @ExceptionHandler(PracticeStatusUnavailableException.class)
+    ResponseEntity<ApiResponse<Void>> internalUnavailable(HttpServletRequest request,
+                                                          PracticeStatusUnavailableException failure) {
+        return respond(ApiError.SYSTEM_UNAVAILABLE, request, failure);
+    }
+
+    /** Trusted contest admission failures carry their explicit business reason. */
+    @ExceptionHandler(com.jack.bytejudge.submission.contest.domain.ContestSubmissionRejectedException.class)
+    ResponseEntity<ApiResponse<java.util.Map<String, String>>> contestRejected(
+            HttpServletRequest request,
+            com.jack.bytejudge.submission.contest.domain.ContestSubmissionRejectedException failure) {
+        ApiError error = switch (failure.reason()) {
+            case "REGISTRATION_CLOSED", "PROBLEM_NOT_OPEN" -> ApiError.ACCESS_DENIED;
+            default -> ApiError.INVALID_REQUEST;
+        };
+        return ResponseEntity.status(error.status()).body(ApiResponse.failure(error,
+                java.util.Map.of("reason", failure.reason(), "detail", failure.getMessage()),
+                RequestLogFilter.requestId(request)));
     }
 }

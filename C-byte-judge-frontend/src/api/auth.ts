@@ -4,6 +4,23 @@ import type { AuthIdentity, UserProfile } from '@/types/api'
 
 export { getCsrf }
 
+export async function register(
+  account: string,
+  password: string,
+  confirmation: string,
+): Promise<null> {
+  try {
+    const headers = await csrfHeader()
+    return await request(
+      '/auth/register',
+      { method: 'POST', body: { account, password, confirmation }, headers },
+      isNull,
+    )
+  } finally {
+    clearCsrf()
+  }
+}
+
 export async function login(account: string, password: string): Promise<AuthIdentity> {
   try {
     const headers = await csrfHeader()
@@ -31,15 +48,16 @@ export function getMe(): Promise<AuthIdentity> {
   return request('/users/me', {}, isAuthIdentity)
 }
 
-/** GET /users/me/profile — {nickname,bio} only. */
+/** GET /users/me/profile — {nickname,bio,phone} only. */
 export function getProfile(): Promise<UserProfile> {
   return request('/users/me/profile', {}, isUserProfile)
 }
 
-/** POST /users/me/profile — strict JSON, only nickname and bio. */
+/** POST /users/me/profile — strict JSON, only nickname, bio and phone. */
 export async function updateProfile(body: {
   nickname: string
   bio: string | null
+  phone: string | null
 }): Promise<UserProfile> {
   const headers = await csrfHeader()
   return request('/users/me/profile', { method: 'POST', body, headers }, isUserProfile)

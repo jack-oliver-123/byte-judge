@@ -18,8 +18,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -167,6 +169,13 @@ final class AuthenticationFlowSupport implements AutoCloseable {
         environment.put("BYTE_JUDGE_SESSION_COOKIE_SECURE", "false");
         environment.put("BYTE_JUDGE_INTERNAL_GATEWAY_CREDENTIAL", internalCredential);
         environment.put("BYTE_JUDGE_INTERNAL_PROBLEM_CREDENTIAL", "problem-http-test-" + runId);
+        environment.put("BYTE_JUDGE_INTERNAL_CONTEST_CREDENTIAL", "contest-http-test-" + runId);
+        environment.put("BYTE_JUDGE_INTERNAL_CONTEST_FIXTURE_CREDENTIAL",
+                "contest-fixture-http-test-" + runId);
+        environment.put("BYTE_JUDGE_INTERNAL_CONTEST_SUBMISSION_CREDENTIAL",
+                "contest-submission-http-test-" + runId);
+        environment.put("BYTE_JUDGE_INTERNAL_SUBMISSION_MATERIAL_CREDENTIAL",
+                "submission-material-http-test-" + runId);
         // Short block duration for rate-limit acceptance; production defaults stay 10/15m.
         environment.put("BYTE_JUDGE_AUTH_RATE_LIMIT_BLOCK_DURATION", "30s");
         environment.put("BYTE_JUDGE_AUTH_RATE_LIMIT_NAMESPACE", "auth-http:" + runId + ":login");
@@ -937,6 +946,24 @@ final class AuthenticationFlowSupport implements AutoCloseable {
                 token.headerName(), token.token(), loginBody(credentials, extraJson)));
     }
 
+    HttpResponse<String> registerRaw(Browser browser, CsrfToken token, String body) throws Exception {
+        var builder = HttpRequest.newBuilder(gatewayUri(probe("/api/v1/auth/register")))
+                .timeout(Duration.ofSeconds(15))
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .header("Content-Type", "application/json")
+                .header(token.headerName(), token.token());
+        return browser.perform(builder);
+    }
+
+    String registerBody(String account, String password, String confirmation) throws Exception {
+        return JSON.writeValueAsString(Map.of("account", account, "password", password,
+                "confirmation", confirmation));
+    }
+
+    String registerRateLimitNamespace() {
+        return "byte-judge:auth:register";
+    }
+
     String loginBody(Credentials credentials) throws Exception {
         return loginBody(credentials, "");
     }
@@ -1070,6 +1097,88 @@ final class AuthenticationFlowSupport implements AutoCloseable {
                 .timeout(Duration.ofSeconds(10)).GET());
         awaitUserAccess("GET", probed, response);
         return response;
+    }
+
+    /** Registers a disposable downstream probe for one service group and records every proxied request. */
+    AutoCloseable registerSubmissionProbe(List<String> delivered) throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            String query = exchange.getRequestURI().getRawQuery();
+            String path = exchange.getRequestURI().getRawPath();
+            if (query != null) {
+                for (String parameter : query.split("&")) {
+                    if (parameter.startsWith("harnessProbe=")) {
+                        path += "?" + URLDecoder.decode(parameter, StandardCharsets.UTF_8);
+                    }
+                }
+            }
+            if (path.startsWith("/api/v1/submissions") || path.startsWith("/api/v1/runs")) {
+                delivered.add(exchange.getRequestMethod() + " " + path);
+            }
+            byte[] body = ("{\"code\":0,\"data\":{},\"message\":\"ok\",\"requestId\":\"probe\","
+                    + "\"serverTime\":\"2026-12-31T00:00:00Z\"}").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var output = exchange.getResponseBody()) {
+                output.write(body);
+            }
+        });
+        server.start();
+        int port = server.getAddress().getPort();
+        URI uri = URI.create("http://" + nacos.getHost() + ":" + nacos.getMappedPort(8848)
+                + "/nacos/v3/client/ns/instance");
+        List<String> forms = List.of("byte-judge-submission-model", "byte-judge-problem-model").stream()
+                .map(service -> "serviceName=" + service + "&groupName=" + discoveryGroup
+                        + "&ip=127.0.0.1&port=" + port + "&healthy=true&enabled=true&ephemeral=true")
+                .toList();
+        for (String form : forms) {
+            HttpResponse<String> registered = http.send(HttpRequest.newBuilder(uri)
+                    .timeout(Duration.ofSeconds(10))
+                    .POST(HttpRequest.BodyPublishers.ofString(form, StandardCharsets.UTF_8))
+                    .header("Content-Type", "application/x-www-form-urlencoded").build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(registered.statusCode()).as(registered.body()).isEqualTo(200);
+            assertThat(JSON.readTree(registered.body()).path("code").asInt(-1))
+                    .as(registered.body()).isZero();
+        }
+        for (String service : List.of("byte-judge-submission-model", "byte-judge-problem-model")) {
+            await("healthy Nacos registration for " + service + " probe", Duration.ofSeconds(45), () -> {
+                var response = get(URI.create("http://" + nacos.getHost() + ":" + nacos.getMappedPort(8848)
+                        + "/nacos/v3/client/ns/instance/list?serviceName=" + service
+                        + "&groupName=" + discoveryGroup));
+                if (response.statusCode() != 200) {
+                    return false;
+                }
+                for (var instance : JSON.readTree(response.body()).path("data")) {
+                    if (instance.path("healthy").asBoolean() && instance.path("port").asInt() == port) {
+                        return true;
+                    }
+                }
+                return false;
+            });
+        }
+        return () -> {
+            try {
+                for (String form : forms) {
+                    var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
+                            .POST(HttpRequest.BodyPublishers.ofString(form + "&delete=false", StandardCharsets.UTF_8))
+                            .header("Content-Type", "application/x-www-form-urlencoded").build();
+                    http.send(request, HttpResponse.BodyHandlers.ofString());
+                }
+            } finally {
+                server.stop(0);
+            }
+        };
+    }
+
+    HttpResponse<String> performRaw(HttpRequest request) throws Exception {
+        return newBrowser().perform(HttpRequest.newBuilder(request.uri())
+                .timeout(request.timeout().orElse(Duration.ofSeconds(10)))
+                .method(request.method(), request.bodyPublisher().orElse(HttpRequest.BodyPublishers.noBody()))
+                .headers(request.headers().map().entrySet().stream()
+                        .flatMap(entry -> entry.getValue().stream()
+                                .map(value -> new String[]{entry.getKey(), value}))
+                        .flatMap(Arrays::stream).toArray(String[]::new)));
     }
 
     /** Gateway call expected to be refused before routing, so there is no downstream access to await. */
@@ -1242,7 +1351,7 @@ final class AuthenticationFlowSupport implements AutoCloseable {
         }
     }
 
-    private Connection connect() throws Exception {
+    Connection connect() throws Exception {
         return java.sql.DriverManager.getConnection(
                 database.getJdbcUrl(), database.getUsername(), database.getPassword());
     }
@@ -1495,6 +1604,10 @@ final class AuthenticationFlowSupport implements AutoCloseable {
                 // real problem JVM, so it has to supply one of its own.
                 overrides.put("BYTE_JUDGE_INTERNAL_EXECUTION_MATERIAL_CREDENTIAL",
                         "execution-material-http-test-" + runId);
+                overrides.put("BYTE_JUDGE_INTERNAL_HISTORICAL_PROBLEM_CREDENTIAL",
+                        "historical-problem-http-test-" + runId);
+                overrides.put("BYTE_JUDGE_INTERNAL_PRACTICE_STATUS_CREDENTIAL",
+                        "practice-status-http-test-" + runId);
                 overrides.put("MANAGEMENT_PORT", Integer.toString(problemHealthPort));
                 var problem = launchJar("problem", jar,
                         webEnvironment(overrides, "problem", problemPort, problemHealthPort));

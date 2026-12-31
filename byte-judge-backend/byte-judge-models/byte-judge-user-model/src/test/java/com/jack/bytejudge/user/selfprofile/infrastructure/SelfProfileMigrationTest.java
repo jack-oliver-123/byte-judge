@@ -12,11 +12,11 @@ import java.sql.SQLException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Incremental upgrade: V6/V7 must preserve existing accounts and old audit rows. */
+/** Incremental upgrade: V6/V7/V8 must preserve existing accounts and old audit rows. */
 class SelfProfileMigrationTest {
 
     @Test
-    void v6AndV7UpgradeAnOldDatabaseWithoutChangingExistingFacts() throws SQLException {
+    void v6V7AndV8UpgradeAnOldDatabaseWithoutChangingExistingFacts() throws SQLException {
         try (var database = new MySQLContainer(DockerImageName.parse("mysql:8.4.13"))
                 .withDatabaseName("self_profile_migration_test")
                 .withUsername("self_profile_migration_test")) {
@@ -40,7 +40,9 @@ class SelfProfileMigrationTest {
             assertThat(v6.migrate().migrationsExecuted).isEqualTo(1);
             var v7 = migration(database, "7");
             assertThat(v7.migrate().migrationsExecuted).isEqualTo(1);
-            v7.validate();
+            var v8 = migration(database, "8");
+            assertThat(v8.migrate().migrationsExecuted).isEqualTo(1);
+            v8.validate();
 
             try (var connection = connect(database); var statement = connection.createStatement()) {
                 try (var rows = statement.executeQuery("""
@@ -63,9 +65,13 @@ class SelfProfileMigrationTest {
                         INSERT INTO auth_audit (id, userId, account, event, outcome)
                         VALUES (72, 51, 'legacy_user', 'PASSWORD_CHANGE', 'SUCCESS')
                         """)).isEqualTo(1);
+                assertThat(statement.executeUpdate("""
+                        INSERT INTO auth_audit (id, userId, account, event, outcome)
+                        VALUES (73, 51, 'legacy_user', 'REGISTER', 'SUCCESS')
+                        """)).isEqualTo(1);
                 assertThatThrownBy(() -> statement.executeUpdate("""
                         INSERT INTO auth_audit (id, userId, account, event, outcome)
-                        VALUES (73, 51, 'legacy_user', 'EVIL', 'SUCCESS')
+                        VALUES (74, 51, 'legacy_user', 'EVIL', 'SUCCESS')
                         """)).hasMessageContaining("ck_auth_audit_event");
             }
         }

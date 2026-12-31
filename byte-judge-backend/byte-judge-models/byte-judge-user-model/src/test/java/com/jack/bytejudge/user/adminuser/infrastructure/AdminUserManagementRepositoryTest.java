@@ -12,6 +12,7 @@ import com.jack.bytejudge.user.adminuser.infrastructure.persistence.mapper.Admin
 import com.jack.bytejudge.user.adminuser.infrastructure.persistence.mapper.AdminUserMapper;
 import com.jack.bytejudge.user.adminuser.infrastructure.persistence.repository.MybatisAdminUserAudit;
 import com.jack.bytejudge.user.adminuser.infrastructure.persistence.repository.MybatisAdminUserRepository;
+import com.jack.bytejudge.user.selfprofile.infrastructure.persistence.mapper.SelfProfileMapper;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.Configuration;
@@ -61,6 +62,7 @@ class AdminUserManagementRepositoryTest {
         var configuration = new Configuration(environment);
         configuration.addMapper(AdminUserMapper.class);
         configuration.addMapper(AdminUserAuditMapper.class);
+        configuration.addMapper(SelfProfileMapper.class);
         sessions = new SqlSessionFactoryBuilder().build(configuration);
         seed();
     }
@@ -105,6 +107,27 @@ class AdminUserManagementRepositoryTest {
 
             var noMatch = service.search(criteria(null, null, "100%", null, null, 1, 20), ACTOR);
             assertThat(noMatch.total()).isZero();
+        }
+    }
+
+    @Test
+    void selfServicePhoneUpdateKeepsTheAdminPhoneSearchAligned() {
+        try (SqlSession session = sessions.openSession(false)) {
+            var mapper = session.getMapper(SelfProfileMapper.class);
+            AdminUserService service = service(session);
+
+            assertThat(mapper.updateProfile(2L, "李四", "简介", "8613800138000", "8613800138000"))
+                    .isEqualTo(1);
+            session.commit();
+            assertThat(mapper.find(2L).phone()).isEqualTo("8613800138000");
+            assertThat(ids(service.search(criteria(null, "8613800138000", null, null, null, 1, 20),
+                    ACTOR).items())).containsExactly(2L);
+
+            assertThat(mapper.updateProfile(2L, "李四", null, null, null)).isEqualTo(1);
+            session.commit();
+            assertThat(mapper.find(2L).phone()).isNull();
+            assertThat(service.search(criteria(null, "8613800138000", null, null, null, 1, 20),
+                    ACTOR).items()).isEmpty();
         }
     }
 
