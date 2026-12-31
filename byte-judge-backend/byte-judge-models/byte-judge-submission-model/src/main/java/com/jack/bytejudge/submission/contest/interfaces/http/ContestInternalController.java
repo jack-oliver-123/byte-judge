@@ -35,7 +35,7 @@ public final class ContestInternalController {
     public ContestInternalController(ContestSubmissionService contestSubmissions, RunService runs,
                                      InternalCallGuard contestGuard,
                                      @org.springframework.beans.factory.annotation.Value(
-                                             "${byte-judge.contest.fixture-credential}") String rejudgeCredential) {
+                                             "${byte-judge.internal.contest-fixture-credential}") String rejudgeCredential) {
         this.contestSubmissions = contestSubmissions;
         this.runs = runs;
         this.guard = contestGuard;

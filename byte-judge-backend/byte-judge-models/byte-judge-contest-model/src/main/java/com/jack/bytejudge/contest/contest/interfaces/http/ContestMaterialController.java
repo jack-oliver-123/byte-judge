@@ -20,7 +20,9 @@ public final class ContestMaterialController {
     private final InternalCallGuard guard;
     private final ContestPlayService play;
 
-    public ContestMaterialController(ContestPlayService play, InternalCallGuard submissionMaterialGuard) {
+    public ContestMaterialController(ContestPlayService play,
+                                     @org.springframework.beans.factory.annotation.Qualifier("contestSubmissionMaterialGuard")
+                                     InternalCallGuard submissionMaterialGuard) {
         this.play = play;
         this.guard = submissionMaterialGuard;
     }

@@ -28,6 +28,7 @@ public final class ContestFixtureController {
     private final StandingsService standings;
 
     public ContestFixtureController(ContestService contests, StandingsService standings,
+                                    @org.springframework.beans.factory.annotation.Qualifier("contestFixtureGuard")
                                     InternalCallGuard fixtureGuard,
                                     @org.springframework.beans.factory.annotation.Value(
                                             "${byte-judge.contest.fixture-enabled:false}") boolean fixtureEnabled) {
