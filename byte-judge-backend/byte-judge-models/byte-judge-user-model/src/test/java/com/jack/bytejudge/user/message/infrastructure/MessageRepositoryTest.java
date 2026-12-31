@@ -45,7 +45,7 @@ class MessageRepositoryTest {
                     INSERT INTO user_account (id, account, password_hash, role, status, auth_epoch,
                                               created_at, updated_at)
                     VALUES (41, 'alice', 'hash', 'user', 'normal', 0, NOW(6), NOW(6)),
-                           (42, 'bob', 'hash', 'user', 'normal', 0, NOW(6), NOW(6))
+                           (42, 'bobby', 'hash', 'user', 'normal', 0, NOW(6), NOW(6))
                     """);
         }
         var configuration = new Configuration(new Environment("test", new JdbcTransactionFactory(),
