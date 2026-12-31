@@ -81,7 +81,7 @@ public class PublicProblemService {
             return new PublicPage(filtered.subList(start, end).stream()
                     .map(row -> summary(row, userId)).toList(), total, pageNum, pageSize);
         }
-        long total = problems.count(keywords, difficultyName, tags);
+        int total = (int) Math.min(Integer.MAX_VALUE, problems.count(keywords, difficultyName, tags));
         List<PublishedRow> rows = total == 0 ? List.of()
                 : problems.findPage(keywords, difficultyName, tags,
                         (long) (pageNum - 1) * pageSize, pageSize);
@@ -196,7 +196,7 @@ public class PublicProblemService {
                           List<String> tags, String practiceStatus) {
     }
 
-    public record PublicPage(List<Summary> items, long total, int pageNum, int pageSize) {
+    public record PublicPage(List<Summary> items, int total, int pageNum, int pageSize) {
     }
 
     public record Sample(String kind, int caseOrder, String content) {

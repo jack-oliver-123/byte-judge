@@ -77,7 +77,7 @@ public class SubmissionService {
         if (pageNum < 1 || pageSize != 10 && pageSize != 20 && pageSize != 50) {
             throw new InvalidSubmissionException("Invalid pagination parameters.");
         }
-        long total = submissions.count(userId, filters);
+        int total = (int) Math.min(Integer.MAX_VALUE, submissions.count(userId, filters));
         List<SubmissionRecord> rows = total == 0 ? List.of()
                 : submissions.findPage(userId, filters, (long) (pageNum - 1) * pageSize, pageSize);
         return new SubmissionPage(rows, total, pageNum, pageSize);
@@ -86,14 +86,18 @@ public class SubmissionService {
     /** FR-10: only effective AC submissions count, and a problem is passed once. */
     public Statistics statistics(long userId) {
         Aggregate aggregate = submissions.aggregate(userId);
-        return new Statistics(aggregate.submissions(), aggregate.accepted(),
+        return new Statistics(count(aggregate.submissions()), count(aggregate.accepted()),
                 aggregate.passedProblemIds().size(), aggregate.passedProblemIds());
     }
 
-    public record SubmissionPage(List<SubmissionRecord> items, long total, int pageNum, int pageSize) {
+    private static int count(long value) {
+        return (int) Math.min(Integer.MAX_VALUE, value);
     }
 
-    public record Statistics(long submissions, long accepted, long passedProblems,
+    public record SubmissionPage(List<SubmissionRecord> items, int total, int pageNum, int pageSize) {
+    }
+
+    public record Statistics(int submissions, int accepted, int passedProblems,
                              List<Long> passedProblemIds) {
     }
 }

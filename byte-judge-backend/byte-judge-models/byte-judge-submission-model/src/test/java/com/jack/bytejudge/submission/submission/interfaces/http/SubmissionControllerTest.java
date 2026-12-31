@@ -77,7 +77,7 @@ class SubmissionControllerTest {
         var filters = com.jack.bytejudge.submission.submission.application.HistoryFilters.parse(
                 null, null, null, null, null, null, null, null);
         when(service.history(7L, filters, 1, 20))
-                .thenReturn(new SubmissionService.SubmissionPage(List.of(), 0L, 1, 20));
+                .thenReturn(new SubmissionService.SubmissionPage(List.of(), 0, 1, 20));
 
         mvc.perform(get("/api/v1/submissions"))
                 .andExpect(status().isOk())
