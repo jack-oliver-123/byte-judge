@@ -33,11 +33,7 @@ export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD'
 export type Verdict = 'AC' | 'WA' | 'CE' | 'TLE' | 'MLE' | 'RE' | 'OLE' | 'SE'
 /** RUN verdicts from HttpJudgeRunClient — never AC/WA (RUN does not compare answers). */
 export type RunVerdict =
-  | 'RUN_COMPLETED'
-  | 'COMPILE_ERROR'
-  | 'RUNTIME_ERROR'
-  | 'RESOURCE_LIMIT'
-  | 'SYSTEM_ERROR'
+  'RUN_COMPLETED' | 'COMPILE_ERROR' | 'RUNTIME_ERROR' | 'RESOURCE_LIMIT' | 'SYSTEM_ERROR'
 /** Submission / RUN lifecycle constraint in V1__create_submission.sql. */
 export type SubmissionStatus = 'WAITING' | 'RUNNING' | 'FINISHED'
 export type Language = 'JAVA_21'
@@ -145,6 +141,33 @@ export interface Statistics {
   accepted: number
   passedProblems: number
   passedProblemIds: NumericId[]
+}
+
+export type MessageStatus = 'READ' | 'UNREAD'
+export type ContestMessageEvent =
+  'REGISTERED' | 'RESCHEDULED' | 'CANCELLED' | 'SETTLED' | 'REJUDGED'
+
+export interface MessageItem {
+  id: string
+  contestId: string
+  eventType: ContestMessageEvent
+  title: string
+  summary: string
+  createdAt: string
+  readAt: string | null
+  targetPath: string | null
+}
+
+export interface MessageQuery {
+  status?: MessageStatus | ''
+  pageNum: number
+  pageSize: number
+}
+
+export type MessagePage = Page<MessageItem>
+
+export interface UnreadCount {
+  unreadCount: number
 }
 
 export interface ProblemQuery {

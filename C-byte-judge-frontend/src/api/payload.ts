@@ -3,6 +3,9 @@ import type {
   Difficulty,
   Page,
   ProblemDetail,
+  MessageItem,
+  MessagePage,
+  MessageQuery,
   ProblemNavigation,
   ProblemQuery,
   ProblemSummary,
@@ -16,6 +19,7 @@ import type {
   SubmissionRound,
   SubmissionStatus,
   SubmissionSummary,
+  UnreadCount,
   UserProfile,
   Verdict,
   RunVerdict,
@@ -129,7 +133,8 @@ function isProblemSummary(value: unknown): value is ProblemSummary {
     isNumber(value.versionNo) &&
     isString(value.title) &&
     (value.difficulty === null || isDifficulty(value.difficulty)) &&
-    (value.tags === null || value.tags === undefined ||
+    (value.tags === null ||
+      value.tags === undefined ||
       (isArray(value.tags) && value.tags.every(isString)))
   )
 }
@@ -159,7 +164,8 @@ export function isProblemDetail(value: unknown): value is ProblemDetail {
     isNullableNumber(value.timeLimitWallMs) &&
     isNullableNumber(value.memoryLimitMiB) &&
     value.language === 'JAVA_21' &&
-    (value.samples === null || value.samples === undefined ||
+    (value.samples === null ||
+      value.samples === undefined ||
       (isArray(value.samples) && value.samples.every(isSample)))
   )
 }
@@ -264,7 +270,39 @@ export function isRunAccepted(value: unknown): value is RunAccepted {
   return isRecord(value) && isNumericId(value.runId)
 }
 
-export function queryString(query: ProblemQuery | SubmissionQuery): string {
+const messageEvents: string[] = ['REGISTERED', 'RESCHEDULED', 'CANCELLED', 'SETTLED', 'REJUDGED']
+
+export function isMessageItem(value: unknown): value is MessageItem {
+  return (
+    isRecord(value) &&
+    isNumericId(value.id) &&
+    isNumericId(value.contestId) &&
+    isString(value.eventType) &&
+    messageEvents.includes(value.eventType) &&
+    isString(value.title) &&
+    isString(value.summary) &&
+    isString(value.createdAt) &&
+    isNullableString(value.readAt) &&
+    isNullableString(value.targetPath)
+  )
+}
+
+export function isMessagePage(value: unknown): value is MessagePage {
+  return (
+    isRecord(value) &&
+    isArray(value.items) &&
+    value.items.every(isMessageItem) &&
+    isNumber(value.total) &&
+    isNumber(value.pageNum) &&
+    isNumber(value.pageSize)
+  )
+}
+
+export function isUnreadCount(value: unknown): value is UnreadCount {
+  return isRecord(value) && isNumber(value.unreadCount)
+}
+
+export function queryString(query: ProblemQuery | SubmissionQuery | MessageQuery): string {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value))

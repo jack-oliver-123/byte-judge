@@ -71,7 +71,7 @@ public class WebSecurityConfiguration {
                         .requestMatchers("/internal/v1/**").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasAuthority("ROLE_admin")
                         .requestMatchers("/api/v1/users/me", "/api/v1/users/me/profile",
-                                "/api/v1/users/me/password").authenticated()
+                                "/api/v1/users/me/password", "/api/v1/me/messages/**").authenticated()
                         .anyRequest().permitAll())
                 .securityContext(context -> context.securityContextRepository(securityContextRepository))
                 .exceptionHandling(handling -> handling
