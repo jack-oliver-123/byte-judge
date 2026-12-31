@@ -31,7 +31,20 @@ public class MybatisMessageRepository implements MessageRepository {
                     event.title(), event.summary(), event.targetPath(contestId));
         } catch (DuplicateKeyException duplicate) {
             // The unique row is also the dedup marker; a deleted row is never resurrected.
+        } catch (org.apache.ibatis.exceptions.PersistenceException duplicate) {
+            // A raw MyBatis SqlSessionFactory does not translate SQL errors into Spring's
+            // DuplicateKeyException, so recognize the same unique-constraint violation here too.
+            if (!isDuplicateKey(duplicate)) throw duplicate;
         }
+    }
+
+    private static boolean isDuplicateKey(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLIntegrityConstraintViolationException) return true;
+            if (cause instanceof java.sql.SQLException sql
+                    && ("23000".equals(sql.getSQLState()) || sql.getErrorCode() == 1062)) return true;
+        }
+        return false;
     }
 
     @Override

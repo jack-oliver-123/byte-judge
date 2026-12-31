@@ -67,8 +67,6 @@ class MessageRepositoryTest {
         // Old revision is ignored; a new revision for the same contest produces a new message.
         try (SqlSession session = sessions.openSession(true)) {
             var mapper = session.getMapper(MessageMapper.class);
-            mapper.deliver(41, ContestEvent.RESCHEDULED.name(), 7, 1,
-                    ContestEvent.RESCHEDULED.title(), ContestEvent.RESCHEDULED.summary(), "/contests/7");
             mapper.deliver(41, ContestEvent.REGISTERED.name(), 7, 1,
                     ContestEvent.REGISTERED.title(), ContestEvent.REGISTERED.summary(), "/contests/7");
         }
@@ -109,6 +107,9 @@ class MessageRepositoryTest {
             assertThat(rows.next()).isTrue();
             assertThat(rows.getTimestamp(1)).isNotNull();
         }
+        // A new revision of the same contest event is a distinct notification.
+        repository.deliver(41, ContestEvent.RESCHEDULED, 7, 2);
+        assertThat(repository.count(41, null)).isEqualTo(4L);
     }
 
     private static Connection connect() throws SQLException {
