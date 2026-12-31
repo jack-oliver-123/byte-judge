@@ -35,6 +35,12 @@ byte-judge:
     # Credential the submission service presents to read a served version's frozen judging data.
     service-name: ${BYTE_JUDGE_EXECUTION_MATERIAL_SERVICE_NAME:submission}
     credential: ${BYTE_JUDGE_INTERNAL_EXECUTION_MATERIAL_CREDENTIAL}
+  history:
+    # Credentials for problem -> submission practice status and submission -> problem historical reads.
+    practice-service-name: ${BYTE_JUDGE_PRACTICE_STATUS_SERVICE_NAME:submission}
+    practice-credential: ${BYTE_JUDGE_INTERNAL_PRACTICE_STATUS_CREDENTIAL}
+    historical-service-name: ${BYTE_JUDGE_HISTORICAL_PROBLEM_SERVICE_NAME:submission}
+    historical-credential: ${BYTE_JUDGE_INTERNAL_HISTORICAL_PROBLEM_CREDENTIAL}
   storage:
     # Root of the protected volume for test-case artifacts. Content is addressed by digest below
     # this directory; the path never appears in an API response.

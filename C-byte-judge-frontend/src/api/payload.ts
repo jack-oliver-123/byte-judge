@@ -23,6 +23,8 @@ import type {
   UserProfile,
   Verdict,
   RunVerdict,
+  PracticeStatus,
+  HistoricalProblem,
 } from '@/types/api'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -63,6 +65,8 @@ const runVerdicts: string[] = [
   'SYSTEM_ERROR',
 ]
 const submissionStatuses: string[] = ['WAITING', 'RUNNING', 'FINISHED']
+const scenarios: string[] = ['PRACTICE', 'CONTEST', 'POST_CONTEST']
+const practiceStatuses: string[] = ['UNTRIED', 'ATTEMPTED', 'PASSED']
 
 function isDifficulty(value: unknown): value is Difficulty {
   return typeof value === 'string' && difficulties.includes(value)
@@ -86,9 +90,17 @@ function isId(value: unknown): value is string {
   return isString(value) && /^\d+$/.test(value)
 }
 
-/** Java long ids in submission/run/statistics records arrive as JSON numbers. */
-function isNumericId(value: unknown): value is string | number {
-  return isId(value) || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
+/** Every Java long id in JSON responses is a decimal string, preserving 64-bit precision. */
+function isNullableId(value: unknown): value is string | null {
+  return value === null || isId(value)
+}
+
+export function isPracticeStatus(value: unknown): value is PracticeStatus {
+  return isString(value) && practiceStatuses.includes(value)
+}
+
+function isNullablePracticeStatus(value: unknown): value is PracticeStatus | null {
+  return value === null || isPracticeStatus(value)
 }
 
 export function isAuthIdentity(value: unknown): value is AuthIdentity {
@@ -124,23 +136,44 @@ function isPage<T>(value: unknown, check: (item: unknown) => item is T): value i
   )
 }
 
-/** PublicProblemService.Summary: id, problemNo, versionNo, title, difficulty, tags. */
-function isProblemSummary(value: unknown): value is ProblemSummary {
+/** PublicProblemService.Summary: decimal-string ids and owner-only practiceStatus. */
+function isProblemSummary(value: unknown, personal: boolean): value is ProblemSummary {
   return (
     isRecord(value) &&
     isId(value.id) &&
+    isId(value.versionId) &&
     isNumber(value.problemNo) &&
     isNumber(value.versionNo) &&
     isString(value.title) &&
     (value.difficulty === null || isDifficulty(value.difficulty)) &&
     (value.tags === null ||
       value.tags === undefined ||
-      (isArray(value.tags) && value.tags.every(isString)))
+      (isArray(value.tags) && value.tags.every(isString))) &&
+    (personal
+      ? Object.hasOwn(value, 'practiceStatus') && isNullablePracticeStatus(value.practiceStatus)
+      : !Object.hasOwn(value, 'practiceStatus'))
   )
 }
 
-export function isProblemPage(value: unknown): value is Page<ProblemSummary> {
-  return isPage(value, isProblemSummary)
+export function isProblemPage(value: unknown, personal = false): value is Page<ProblemSummary> {
+  return isPage(value, (item) => isProblemSummary(item, personal))
+}
+
+export function isHistoricalProblem(value: unknown): value is HistoricalProblem {
+  return (
+    isProblemSummary(value, false) &&
+    isRecord(value) &&
+    isString(value.statement) &&
+    isString(value.inputDescription) &&
+    isString(value.outputDescription) &&
+    isNullableNumber(value.timeLimitCpuMs) &&
+    isNullableNumber(value.timeLimitWallMs) &&
+    isNullableNumber(value.memoryLimitMiB) &&
+    value.language === 'JAVA_21' &&
+    (value.samples === null ||
+      value.samples === undefined ||
+      (isArray(value.samples) && value.samples.every(isSample)))
+  )
 }
 
 /** PublicProblemService.Sample: kind SAMPLE_INPUT/SAMPLE_OUTPUT, caseOrder, content. */
@@ -153,9 +186,9 @@ function isSample(value: unknown): value is SampleCase {
   )
 }
 
-export function isProblemDetail(value: unknown): value is ProblemDetail {
+export function isProblemDetail(value: unknown, personal = false): value is ProblemDetail {
   return (
-    isProblemSummary(value) &&
+    isProblemSummary(value, personal) &&
     isRecord(value) &&
     isString(value.statement) &&
     isString(value.inputDescription) &&
@@ -175,8 +208,8 @@ export function isProblemNavigation(value: unknown): value is ProblemNavigation 
   if (!isRecord(value)) return false
   if (!Object.hasOwn(value, 'previous') || !Object.hasOwn(value, 'next')) return false
   return (
-    (value.previous === null || isProblemSummary(value.previous)) &&
-    (value.next === null || isProblemSummary(value.next))
+    (value.previous === null || isProblemSummary(value.previous, false)) &&
+    (value.next === null || isProblemSummary(value.next, false))
   )
 }
 
@@ -184,15 +217,18 @@ export function isProblemNavigation(value: unknown): value is ProblemNavigation 
 function isSubmissionSummary(value: unknown): value is SubmissionSummary {
   return (
     isRecord(value) &&
-    isNumericId(value.id) &&
-    isNumericId(value.problemId) &&
-    isNumericId(value.readVersionId) &&
+    isId(value.id) &&
+    isId(value.problemId) &&
+    isId(value.readVersionId) &&
     isString(value.environmentId) &&
     value.language === 'JAVA_21' &&
     isString(value.sourceCode) &&
     isString(value.scenario) &&
+    scenarios.includes(value.scenario) &&
     isSubmissionStatus(value.status) &&
     isVerdict(value.effectiveVerdict) &&
+    isNullableId(value.contestId) &&
+    isNullableId(value.verifiedVersionId) &&
     isString(value.createdAt)
   )
 }
@@ -205,8 +241,8 @@ export function isSubmissionPage(value: unknown): value is Page<SubmissionSummar
 function isRound(value: unknown): value is SubmissionRound {
   return (
     isRecord(value) &&
-    isNumericId(value.id) &&
-    isNumericId(value.submissionId) &&
+    isId(value.id) &&
+    isId(value.submissionId) &&
     isNumber(value.roundNo) &&
     isString(value.status) &&
     isVerdict(value.verdict) &&
@@ -236,8 +272,8 @@ export function isSubmissionRecord(value: unknown): value is SubmissionSummary {
 export function isRunResult(value: unknown): value is RunResult {
   return (
     isRecord(value) &&
-    isNumericId(value.id) &&
-    isNumericId(value.problemId) &&
+    isId(value.id) &&
+    isId(value.problemId) &&
     isString(value.sourceCode) &&
     isString(value.customInput) &&
     (value.status === 'WAITING' || value.status === 'RUNNING' || value.status === 'FINISHED') &&
@@ -258,16 +294,16 @@ export function isStatistics(value: unknown): value is Statistics {
     isNumber(value.accepted) &&
     isNumber(value.passedProblems) &&
     isArray(value.passedProblemIds) &&
-    value.passedProblemIds.every(isNumericId)
+    value.passedProblemIds.every(isId)
   )
 }
 
 export function isSubmissionAccepted(value: unknown): value is SubmissionAccepted {
-  return isRecord(value) && isNumericId(value.submissionId)
+  return isRecord(value) && isId(value.submissionId)
 }
 
 export function isRunAccepted(value: unknown): value is RunAccepted {
-  return isRecord(value) && isNumericId(value.runId)
+  return isRecord(value) && isId(value.runId)
 }
 
 const messageEvents: string[] = ['REGISTERED', 'RESCHEDULED', 'CANCELLED', 'SETTLED', 'REJUDGED']

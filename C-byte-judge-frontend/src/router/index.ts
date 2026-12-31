@@ -39,6 +39,12 @@ const router = createRouter({
           meta: { title: '提交详情', requiresAuth: true },
         },
         {
+          path: 'submissions/:id/historical',
+          name: 'submission-historical',
+          component: () => import('@/views/SubmissionHistoricalView.vue'),
+          meta: { title: '历史版本题面', requiresAuth: true },
+        },
+        {
           path: 'submissions',
           name: 'submissions',
           component: () => import('@/views/SubmissionsView.vue'),

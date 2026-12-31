@@ -116,22 +116,31 @@ class SubmissionServiceTest {
         }
 
         @Override
-        public List<SubmissionRecord> findPage(long userId, long problemId, String verdict,
+        public boolean bindExecution(long submissionId, long versionId, String environmentId,
+                                     Long contestId) {
+            return true;
+        }
+
+        @Override
+        public List<SubmissionRecord> findPage(long userId,
+                                               com.jack.bytejudge.submission.submission.application.HistoryFilters f,
                                                long offset, int limit) {
             return rows.stream().filter(r -> r.userId == userId)
-                    .filter(r -> problemId <= 0 || r.problemId == problemId)
-                    .filter(r -> verdict == null || verdict.equals(r.verdict))
+                    .filter(r -> f.problemId() == null || r.problemId == f.problemId())
+                    .filter(r -> f.verdict() == null || f.verdict().equals(r.verdict))
                     .map(MutableRow::toRecord).toList();
         }
 
         @Override
-        public long count(long userId, long problemId, String verdict) {
-            return findPage(userId, problemId, verdict, 0, Integer.MAX_VALUE).size();
+        public long count(long userId,
+                          com.jack.bytejudge.submission.submission.application.HistoryFilters f) {
+            return findPage(userId, f, 0, Integer.MAX_VALUE).size();
         }
 
         @Override
         public Aggregate aggregate(long userId) {
-            List<SubmissionRecord> all = findPage(userId, 0L, null, 0L, Integer.MAX_VALUE);
+            List<SubmissionRecord> all = findPage(userId, HistoryFilters.parse(null, null, null,
+                    null, null, null, null, null), 0L, Integer.MAX_VALUE);
             List<Long> passed = all.stream().filter(r -> "AC".equals(r.effectiveVerdict()))
                     .map(SubmissionRecord::problemId).distinct().toList();
             long accepted = all.stream().filter(r -> "AC".equals(r.effectiveVerdict())).count();
@@ -186,7 +195,8 @@ class SubmissionServiceTest {
 
         SubmissionRecord toRecord() {
             return new SubmissionRecord(id, userId, problemId, 1L, "env", "JAVA_21", sourceCode,
-                    requestKey, payloadDigest, scenario, "FINISHED", verdict, "2026-01-01T00:00:00Z");
+                    requestKey, payloadDigest, scenario, null, 500L, "env", "FINISHED", verdict,
+                    java.time.Instant.parse("2026-01-01T00:00:00Z"));
         }
     }
 }

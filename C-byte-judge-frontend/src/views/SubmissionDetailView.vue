@@ -4,12 +4,7 @@ import { useRoute } from 'vue-router'
 import { getSubmission, getSubmissionRounds } from '@/api/submissions'
 import { errorAction, hasApiCode, ApiCode } from '@/lib/error-action'
 import { POLL_INTERVAL_MS } from '@/lib/poll'
-import {
-  formatTime,
-  submissionStatusLabels,
-  verdictLabels,
-  verdictType,
-} from '@/lib/format'
+import { formatTime, submissionStatusLabels, verdictLabels, verdictType } from '@/lib/format'
 import type { SubmissionRound, SubmissionStatus, SubmissionSummary, Verdict } from '@/types/api'
 
 const route = useRoute()
@@ -88,7 +83,13 @@ onBeforeUnmount(() => {
         <el-descriptions-item label="语言">{{ detail.language }}</el-descriptions-item>
         <el-descriptions-item label="环境">{{ detail.environmentId }}</el-descriptions-item>
         <el-descriptions-item label="场景">{{ detail.scenario }}</el-descriptions-item>
-        <el-descriptions-item label="受理时间">{{ formatTime(detail.createdAt) }}</el-descriptions-item>
+        <el-descriptions-item label="竞赛编号">{{ detail.contestId ?? '—' }}</el-descriptions-item>
+        <el-descriptions-item label="可信历史版本">
+          {{ detail.verifiedVersionId ?? '无法确认（旧记录）' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="受理时间（北京时间）">
+          {{ formatTime(detail.createdAt) }}
+        </el-descriptions-item>
       </el-descriptions>
       <el-alert
         v-if="detail.status === 'WAITING'"
@@ -96,6 +97,14 @@ onBeforeUnmount(() => {
         :closable="false"
         class="block"
         title="提交已受理，正在等待判题结果；请稍后手动刷新查看最新状态。"
+      />
+
+      <el-alert
+        v-if="!detail.verifiedVersionId"
+        type="info"
+        :closable="false"
+        class="block"
+        title="此旧提交缺少可信版本绑定，无法确认当时阅读的题面；不会以当前版本冒充历史版本。"
       />
 
       <el-card header="源码" class="block">

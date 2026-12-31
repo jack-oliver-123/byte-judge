@@ -3,6 +3,7 @@ package com.jack.bytejudge.submission.submission.interfaces.http;
 import com.jack.bytejudge.common.core.response.ApiResponse;
 import com.jack.bytejudge.common.core.security.SessionIdentity;
 import com.jack.bytejudge.common.web.RequestLogFilter;
+import com.jack.bytejudge.submission.submission.application.HistoryFilters;
 import com.jack.bytejudge.submission.submission.application.SubmissionService;
 import com.jack.bytejudge.submission.submission.interfaces.http.dto.CreateSubmissionRequest;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,8 +18,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import com.jack.bytejudge.submission.submission.domain.SubmissionAuthenticationException;
 import java.util.Map;
+import com.jack.bytejudge.submission.submission.domain.SubmissionAuthenticationException;
 
 /** All reads are scoped to the session user; another user's id is indistinguishable from missing. */
 @RestController
@@ -45,11 +46,18 @@ public class SubmissionController {
             @AuthenticationPrincipal SessionIdentity identity,
             @RequestParam(required = false) Long problemId,
             @RequestParam(required = false) String verdict,
+            @RequestParam(required = false) String language,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String scenario,
+            @RequestParam(required = false) Long contestId,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "20") int pageSize,
             HttpServletRequest request) {
-        return ApiResponse.success(submissions.history(user(identity),
-                        problemId == null ? 0L : problemId, verdict, pageNum, pageSize),
+        HistoryFilters filters = HistoryFilters.parse(problemId, verdict, language, status,
+                scenario, contestId, from, to);
+        return ApiResponse.success(submissions.history(user(identity), filters, pageNum, pageSize),
                 RequestLogFilter.requestId(request));
     }
 

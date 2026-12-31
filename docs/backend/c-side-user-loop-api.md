@@ -86,3 +86,32 @@ RUN 与正式提交使用各自的记录与 id，统计只计入有效 AC 的正
 `targetPath` 可空；数字编号以字符串输出。不存在、他人与已删除消息同为 `40400`，分页或编号
 非法为 `40000`。竞赛服务使用 `BYTE_JUDGE_INTERNAL_CONTEST_CREDENTIAL` 投递冻结的五类事件，
 重复投递按 `(recipientId,eventType,contestId,objectRevision)` 无操作。
+
+## 本人练习状态、提交检索与历史题面（规格 007）
+
+详见 [规格 007](../specs/007-practice-history.md)。以下变更覆盖本节原有公开题库与提交历史口径。
+
+所有 Java long 编号（`problemId`、`problem.id`、`problem.versionId`、
+`submission.id`、`round.id`、`contestId`、`verifiedVersionId`、`passedProblemIds` 等）在 JSON 响应中
+一律为十进制字符串。`problemNo` 与 `versionNo` 只是展示序号，不是内部版本 ID；`readVersionId`
+必须传当前 serving 版本的 `problem.versionId`，版本不符返回 `40910`。
+
+| 方法 | 路由 | 说明 |
+| --- | --- | --- |
+| GET | `/problems` | 游客公开列表不带个人字段；登录会话附加 `practiceStatus`（`UNTRIED`/`ATTEMPTED`/`PASSED`），并接受同名筛选。查询仍限定当前可见快照集合，个人状态与关键词、难度、标签取交集；个人状态读取失败返回 `50300`，不按“未尝试”降级 |
+| GET | `/problems/{id}` | 登录会话附加本人 `practiceStatus`；`versionId` 是真实版本编号 |
+| GET | `/problems/{id}/navigation` | 同上；所有含身份或参数的响应 `Cache-Control: no-store` |
+| GET | `/submissions` | 新增 `language`、`status`、`scenario`、`contestId`、`from`、`to`；`from` 含、`to` 不含，UTC 时间要求 `Instant.parse` 格式且 `from < to`；`scenario=POST_CONTEST` 映射内部 `AFTER_CONTEST`；`language=JAVA_21` 固定，非法枚举或非正编号返回 `40000` |
+| GET | `/submissions/{id}/historical-problem` | 仅本人且 `verifiedVersionId` 非空可读；从绑定版本不可变快照返回题面、说明、限制、样例，下架后依旧可读，隐藏内容与摘要不出响应；旧记录无绑定、他人或不存在统一 `40400` |
+
+实践状态由提交服务按 `problemId` 跨版本、跨场景汇总：有任一有效 AC 为 `PASSED`；有受理记录但无 AC 为
+`ATTEMPTED`（含等待、运行、SE）；无受理为 `UNTRIED`。RUN、拒绝请求和发布校验不计。
+
+**竞赛接入契约（尚未接入）**：普通练习提交不得自行指定 `contestId` 或赛事场景。后续竞赛服务应在提交
+服务受理事务内写入可信 `contestId`、已报名引用、冻结版本与 `verifiedVersionId`；本次仅提供字段与
+迁移，不伪造竞赛数据，也不回填旧提交版本。
+
+**部署凭据（无默认值，缺失即启动失败）**：`BYTE_JUDGE_INTERNAL_PRACTICE_STATUS_CREDENTIAL`
+（题目服务调用提交服务）与 `BYTE_JUDGE_INTERNAL_HISTORICAL_PROBLEM_CREDENTIAL`（提交服务调用
+题目服务）；内部路径分别为 `POST /internal/v1/practice-status` 与
+`GET /internal/v1/problems/{id}/versions/{versionId}`。

@@ -28,6 +28,12 @@ byte-judge:
     judge-base-url: ${BYTE_JUDGE_JUDGE_BASE_URL:http://127.0.0.1:8085}
     judge-service-name: ${BYTE_JUDGE_INTERNAL_JUDGE_SERVICE_NAME:problem}
     judge-credential: ${BYTE_JUDGE_INTERNAL_JUDGE_CREDENTIAL}
+  history:
+    # Fail-closed internal credentials for personal practice status and historical statements.
+    practice-service-name: ${BYTE_JUDGE_PRACTICE_STATUS_SERVICE_NAME:problem}
+    practice-credential: ${BYTE_JUDGE_INTERNAL_PRACTICE_STATUS_CREDENTIAL}
+    historical-service-name: ${BYTE_JUDGE_HISTORICAL_PROBLEM_SERVICE_NAME:submission}
+    historical-credential: ${BYTE_JUDGE_INTERNAL_HISTORICAL_PROBLEM_CREDENTIAL}
 spring:
   application:
     name: byte-judge-submission-model

@@ -10,6 +10,9 @@ public interface PublicProblemRepository {
     List<PublishedRow> findPage(List<String> keywords, String difficulty, List<String> tags,
                                 long offset, int limit);
 
+    /** Visible rows for authenticated personal-status filtering, ordered by problemNo ascending. */
+    List<PublishedRow> findAll(List<String> keywords, String difficulty, List<String> tags);
+
     long count(List<String> keywords, String difficulty, List<String> tags);
 
     Optional<PublishedRow> findVisible(long problemId);
