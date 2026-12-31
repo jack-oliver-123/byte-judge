@@ -18,6 +18,10 @@ byte-judge:
     contest-credential: ${BYTE_JUDGE_INTERNAL_CONTEST_CREDENTIAL}
     contest-submission-credential: ${BYTE_JUDGE_INTERNAL_CONTEST_SUBMISSION_CREDENTIAL}
 spring:
+  config:
+    # Shared session contract: read the same Redis session namespace as gateway and user service.
+    import:
+      - "classpath:byte-judge-session.yml"
   application:
     name: byte-judge-contest-model
   profiles:

@@ -42,6 +42,11 @@ byte-judge:
   contest:
     base-url: ${BYTE_JUDGE_CONTEST_BASE_URL:http://127.0.0.1:8084}
 spring:
+  config:
+    # Shared session contract: the submission service must read the same Redis session
+    # namespace as the gateway and user service so CSRF and identity are shared.
+    import:
+      - "classpath:byte-judge-session.yml"
   application:
     name: byte-judge-submission-model
   profiles:
