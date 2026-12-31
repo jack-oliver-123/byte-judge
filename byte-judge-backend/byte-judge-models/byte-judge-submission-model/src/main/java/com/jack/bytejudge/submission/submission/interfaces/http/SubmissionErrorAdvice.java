@@ -55,4 +55,18 @@ public final class SubmissionErrorAdvice extends CommonErrorAdvice {
                                                           PracticeStatusUnavailableException failure) {
         return respond(ApiError.SYSTEM_UNAVAILABLE, request, failure);
     }
+
+    /** Trusted contest admission failures carry their explicit business reason. */
+    @ExceptionHandler(com.jack.bytejudge.submission.contest.domain.ContestSubmissionRejectedException.class)
+    ResponseEntity<ApiResponse<java.util.Map<String, String>>> contestRejected(
+            HttpServletRequest request,
+            com.jack.bytejudge.submission.contest.domain.ContestSubmissionRejectedException failure) {
+        ApiError error = switch (failure.reason()) {
+            case "REGISTRATION_CLOSED", "PROBLEM_NOT_OPEN" -> ApiError.ACCESS_DENIED;
+            default -> ApiError.INVALID_REQUEST;
+        };
+        return ResponseEntity.status(error.status()).body(ApiResponse.failure(error,
+                java.util.Map.of("reason", failure.reason(), "detail", failure.getMessage()),
+                RequestLogFilter.requestId(request)));
+    }
 }

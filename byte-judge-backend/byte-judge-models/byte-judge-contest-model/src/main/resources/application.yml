@@ -1,3 +1,22 @@
+byte-judge:
+  web:
+    ingress: false
+  config:
+    contract: auth-infra-v1
+  contest:
+    worker-id: ${BYTE_JUDGE_CONTEST_WORKER_ID}
+    datacenter-id: ${BYTE_JUDGE_CONTEST_DATACENTER_ID}
+    # Controlled private fixture source; disabled unless explicitly enabled in a test/staging env.
+    fixture-enabled: ${BYTE_JUDGE_CONTEST_FIXTURE_ENABLED:false}
+    fixture-credential: ${BYTE_JUDGE_INTERNAL_CONTEST_FIXTURE_CREDENTIAL}
+    submission-material-credential: ${BYTE_JUDGE_INTERNAL_SUBMISSION_MATERIAL_CREDENTIAL}
+    user-service-id: byte-judge-user-model
+    submission-service-id: byte-judge-submission-model
+    user-base-url: ${BYTE_JUDGE_USER_BASE_URL:}
+    submission-base-url: ${BYTE_JUDGE_SUBMISSION_BASE_URL:}
+  internal:
+    contest-credential: ${BYTE_JUDGE_INTERNAL_CONTEST_CREDENTIAL}
+    contest-submission-credential: ${BYTE_JUDGE_INTERNAL_CONTEST_SUBMISSION_CREDENTIAL}
 spring:
   application:
     name: byte-judge-contest-model

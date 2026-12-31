@@ -41,9 +41,9 @@ public class SubmissionService {
             throw new InvalidSubmissionException("Invalid submission payload.");
         }
         String acceptedScenario = scenario == null || scenario.isBlank() ? "PRACTICE" : scenario;
-        if (!"PRACTICE".equals(acceptedScenario) && !"CONTEST".equals(acceptedScenario)
-                && !"AFTER_CONTEST".equals(acceptedScenario)) {
-            throw new InvalidSubmissionException("Invalid submission scenario.");
+        // Only the trusted contest internal entry point may set CONTEST or AFTER_CONTEST.
+        if (!"PRACTICE".equals(acceptedScenario)) {
+            throw new InvalidSubmissionException("Invalid submission scenario: only PRACTICE is allowed here.");
         }
         String digest = RequestKey.digest(requestKey, problemId, readVersionId, language,
                 environmentId, sourceCode);

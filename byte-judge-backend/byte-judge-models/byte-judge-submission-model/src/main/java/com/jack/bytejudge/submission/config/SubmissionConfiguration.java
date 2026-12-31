@@ -162,4 +162,34 @@ public class SubmissionConfiguration {
                 history.historicalServiceName(), history.historicalCredential(),
                 java.time.Duration.ofSeconds(5));
     }
+
+    @Bean
+    com.jack.bytejudge.common.web.InternalCallGuard contestSubmissionGuard(
+            @Value("${byte-judge.internal.contest-submission-credential}") String credential) {
+        return new com.jack.bytejudge.common.web.InternalCallGuard(java.util.Map.of("contest", credential));
+    }
+
+    @Bean
+    com.jack.bytejudge.submission.contest.application.port.ContestSubmissionRepository contestSubmissionRepository(
+            SubmissionMapper mapper, IdentifierGenerator identifiers) {
+        return new com.jack.bytejudge.submission.contest.infrastructure.persistence.repository
+                .MybatisContestSubmissionRepository(mapper, identifiers);
+    }
+
+    @Bean
+    com.jack.bytejudge.submission.contest.application.port.ContestMaterialClient contestMaterialClient(
+            @Value("${byte-judge.contest.base-url:http://127.0.0.1:8084}") String baseUrl,
+            @Value("${byte-judge.internal.submission-material-credential}") String credential) {
+        return new com.jack.bytejudge.submission.contest.infrastructure.client.HttpContestMaterialClient(
+                java.net.URI.create(baseUrl), credential, java.time.Duration.ofSeconds(5));
+    }
+
+    @Bean
+    com.jack.bytejudge.submission.contest.application.ContestSubmissionService contestSubmissionService(
+            com.jack.bytejudge.submission.contest.application.port.ContestSubmissionRepository repository,
+            com.jack.bytejudge.submission.contest.application.port.ContestMaterialClient materials,
+            JudgeSubmissionClient judge) {
+        return new com.jack.bytejudge.submission.contest.application.ContestSubmissionService(
+                repository, materials, judge);
+    }
 }
