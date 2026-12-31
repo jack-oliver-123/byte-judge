@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.ServerSocket;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1091,6 +1093,75 @@ class AuthenticationFlowTest {
         long data = body.path("data").path("retryAfterSeconds").asLong();
         assertThat(header).as("Retry-After and data.retryAfterSeconds must agree").isEqualTo(data);
         assertThat(data).isPositive();
+    }
+
+    @Test
+    void disabledAccountIsRefusedBeforeGatewayProxiesSubmissionsOrRuns() throws Exception {
+        var account = system.uniqueFixtureUser("cguser", "user", "normal");
+        var browser = system.newBrowser();
+        var login = system.login(browser, system.csrf(browser), account);
+        assertThat(login.response.statusCode()).as(login.response.body()).isEqualTo(200);
+        assertThat(system.get(browser, "/api/v1/users/me").statusCode()).isEqualTo(200);
+
+        var delivered = new CopyOnWriteArrayList<String>();
+        try (var probe = system.registerSubmissionProbe(delivered)) {
+            var submissionBody = "{\"problemId\":1,\"readVersionId\":1,\"language\":\"JAVA21\","
+                    + "\"environmentId\":\"java21\",\"sourceCode\":\"class Main {}\","
+                    + "\"requestKey\":\"cg-disabled-post\",\"scenario\":\"PRACTICE\"}";
+            var runBody = "{\"problemId\":1,\"sourceCode\":\"class Main {}\","
+                    + "\"customInput\":\"1\",\"requestKey\":\"cg-disabled-run\"}";
+            var activePost = probeRequest(browser, "POST", "/api/v1/submissions", submissionBody);
+            assertThat(activePost.statusCode()).as(activePost.body()).isEqualTo(200);
+            var activeGet = probeRequest(browser, "GET", "/api/v1/submissions/42/rounds", null);
+            assertThat(activeGet.statusCode()).as(activeGet.body()).isEqualTo(200);
+            var activeRun = probeRequest(browser, "POST", "/api/v1/runs", runBody);
+            assertThat(activeRun.statusCode()).as(activeRun.body()).isEqualTo(200);
+            var activeRunDetail = probeRequest(browser, "GET", "/api/v1/runs/42", null);
+            assertThat(activeRunDetail.statusCode()).as(activeRunDetail.body()).isEqualTo(200);
+            var publicProblem = probeRequest(browser, "GET", "/api/v1/problems", null);
+            assertThat(publicProblem.statusCode()).as(publicProblem.body()).isEqualTo(200);
+            assertThat(JSON.readTree(publicProblem.body()).path("code").asInt(-1)).isZero();
+            assertThat(delivered).as("active user reaches the submission probe")
+                    .anyMatch(line -> line.startsWith("POST /api/v1/submissions?"))
+                    .anyMatch(line -> line.startsWith("GET /api/v1/submissions/42/rounds?"))
+                    .anyMatch(line -> line.startsWith("POST /api/v1/runs?"))
+                    .anyMatch(line -> line.startsWith("GET /api/v1/runs/42?"));
+
+            system.setStatus(account.account(), "disabled");
+            int before = delivered.size();
+            var cases = List.of(
+                    Map.entry("POST", "/api/v1/submissions"),
+                    Map.entry("GET", "/api/v1/submissions"),
+                    Map.entry("GET", "/api/v1/submissions/42"),
+                    Map.entry("GET", "/api/v1/submissions/42/rounds"),
+                    Map.entry("POST", "/api/v1/runs"),
+                    Map.entry("GET", "/api/v1/runs/42"),
+                    Map.entry("GET", "/api/v1/runs/42/output/1"));
+            for (var entry : cases) {
+                String method = entry.getKey();
+                String path = entry.getValue();
+                var rejected = probeRequest(browser, method, path, "{}");
+                assertThat(rejected.statusCode()).as("%s %s: %s", method, path, rejected.body()).isEqualTo(401);
+                assertThat(JSON.readTree(rejected.body()).path("code").asInt(-1)).isEqualTo(40100);
+            }
+            assertThat(delivered).as("disabled session must not be proxied downstream").hasSize(before);
+
+            var stillPublic = probeRequest(browser, "GET", "/api/v1/problems", null);
+            assertThat(stillPublic.statusCode()).as(stillPublic.body()).isEqualTo(200);
+            assertThat(delivered).as("public problem list must not be proxied to the submission probe")
+                    .hasSize(before);
+        }
+    }
+
+    private HttpResponse<String> probeRequest(AuthenticationFlowSupport.Browser browser, String method,
+                                              String path, String body) throws Exception {
+        var request = HttpRequest.newBuilder(system.gatewayUri(system.probe(path)))
+                .timeout(Duration.ofSeconds(10))
+                .header("Cookie", "BJSESSION=" + browser.cookie("BJSESSION"))
+                .method(method, HttpRequest.BodyPublishers.ofString(
+                        body == null ? "" : body, StandardCharsets.UTF_8))
+                .build();
+        return system.performRaw(request);
     }
 
     private void assertLoginError(HttpResponse<String> response, int status, int code,

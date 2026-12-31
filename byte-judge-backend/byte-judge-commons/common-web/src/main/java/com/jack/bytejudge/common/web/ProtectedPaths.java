@@ -14,9 +14,15 @@ public final class ProtectedPaths {
     private ProtectedPaths() { }
 
     public static boolean isProtected(String path) {
-        return path.equals("/api/v1/users/me") || path.startsWith("/api/v1/users/me/")
+        return atOrBelow(path, "/api/v1/users/me")
+                || atOrBelow(path, "/api/v1/submissions")
+                || atOrBelow(path, "/api/v1/runs")
                 || path.startsWith("/api/v1/admin/")
                 || path.startsWith("/api/v1/me/");
+    }
+
+    private static boolean atOrBelow(String path, String root) {
+        return path.equals(root) || path.startsWith(root + "/");
     }
 
     public static boolean isAdministrative(String path) {
