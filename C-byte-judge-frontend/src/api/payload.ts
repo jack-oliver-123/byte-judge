@@ -311,8 +311,8 @@ const messageEvents: string[] = ['REGISTERED', 'RESCHEDULED', 'CANCELLED', 'SETT
 export function isMessageItem(value: unknown): value is MessageItem {
   return (
     isRecord(value) &&
-    isNumericId(value.id) &&
-    isNumericId(value.contestId) &&
+    isId(value.id) &&
+    isId(value.contestId) &&
     isString(value.eventType) &&
     messageEvents.includes(value.eventType) &&
     isString(value.title) &&
